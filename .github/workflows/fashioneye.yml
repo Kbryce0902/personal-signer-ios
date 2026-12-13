@@ -1,0 +1,31 @@
+name: FashionEye
+on:
+  push:
+    branches: [fashioneye, main]
+    paths:
+      - 'App/**'
+      - 'Tests/**'
+      - 'Build/**'
+      - 'FashionEye.xcodeproj/**'
+      - '.github/workflows/fashioneye.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify recommendations, storage and fabric measurements
+        run: bash Build/check.sh
+      - name: Build unsigned arm64 iPhone app
+        run: bash Build/device.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FashionEye-unsigned
+          path: out/*.ipa
+          if-no-files-found: error
+          compression-level: 0
