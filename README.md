@@ -1,18 +1,18 @@
 # Personal Signer
 
-Native SwiftUI iPhone signer using Apple Personal Team provisioning. Build 5 signed in on an iPhone 18 Pro Max on iOS 27.2.1. The user reported that Storage Probe installed and refreshed with its saved value intact. Build 6 adds imported personal apps and retains the Storage Probe receipt for the hardware tests tracked in [HANDOFF.md](HANDOFF.md).
+Native SwiftUI iPhone signer using Apple Personal Team provisioning. Build 5 signed in on an iPhone 18 Pro Max on iOS 27.2.1. The user reported that Storage Probe installed and refreshed with its saved value intact. Build 7 shows a refresh plan for two imported apps plus the signer and allows separate signer renewal. See [HANDOFF.md](HANDOFF.md) for hardware coverage.
 
-The signer uses Apple Personal Team provisioning and an iPhone-approved Remote Pairing record. The App Store build of LocalDevVPN supplies the local tunnel. Embedding a Packet Tunnel Provider requires the `com.apple.developer.networking.networkextension` entitlement with the `packet-tunnel-provider` value. The free-signed signer relies on the companion for that capability. Apple sign-in generates authentication metadata locally with AppleAuth. Build 5 and later include that provider and keeps its device state in the iOS Keychain. The app has no remote signing or anisette endpoint. [Apple Network Extensions entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.networkextension) · [LocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044) · [AnisetteKit](https://github.com/mahee96/AnisetteKit/tree/db8b41022697b6c19be8a5f01a1ce834145a2a26)
+The signer uses Apple Personal Team provisioning and an iPhone-approved Remote Pairing record. The App Store build of LocalDevVPN supplies the local tunnel. Embedding a Packet Tunnel Provider requires the `com.apple.developer.networking.networkextension` entitlement with the `packet-tunnel-provider` value. The free-signed signer relies on the companion for that capability. Apple sign-in generates authentication metadata locally with AppleAuth. Build 5 and later include that provider and keep its device state in the iOS Keychain. The app has no remote signing or anisette endpoint. [Apple Network Extensions entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.networkextension) · [LocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044) · [AnisetteKit](https://github.com/mahee96/AnisetteKit/tree/db8b41022697b6c19be8a5f01a1ce834145a2a26)
 
 ## Build the unsigned IPAs
 
-Use a Mac with Xcode 27.2, the iPhoneOS SDK, Git and Python 3. The build script checks out pinned local copies of minimuxer and AnisetteKit and verifies the pinned AppleAuth release archive. It applies the [installed-app lookup patch](scripts/minimuxer-app-lookup.patch) to minimuxer and the [native cleanup patch](scripts/anisette-cleanup.patch) to AnisetteKit. Xcode fetches the remaining pinned Swift packages and checksum-pinned frameworks. [Xcode 27.2 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes)
+Use a Mac with Xcode 27.2, the iPhoneOS SDK, Git and Python 3. The build script checks out pinned local copies of ZIPFoundation, minimuxer and AnisetteKit and verifies the pinned AppleAuth release archive. It applies the [installed-app lookup and streamed upload patch](scripts/minimuxer-app-lookup.patch) to minimuxer and the [native cleanup patch](scripts/anisette-cleanup.patch) to AnisetteKit. Xcode fetches the remaining pinned Swift packages and checksum-pinned frameworks. [Xcode 27.2 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes)
 
 ```bash
 bash scripts/build-ipas.sh
 ```
 
-The script builds arm64 device bundles with signing turned off, verifies the iPhoneOS Mach-O executables and bundle metadata, and writes these files under `build/ipas`. The **Build unsigned iOS IPAs** GitHub Actions workflow runs the same script on the `xcode-27` runner and supplies the files as an artifact.
+Use a fresh clone for build 7, or move the old `.build-dependencies/minimuxer` checkout aside so the updated patch applies. The script runs the macOS archive and selection tests, builds arm64 device bundles with signing turned off, verifies the iPhoneOS Mach-O executables and bundle metadata, and writes these files under `build/ipas`. The **Build unsigned iOS IPAs** GitHub Actions workflow runs the same script on the `xcode-27` runner and supplies the files as an artifact.
 
 | File | Purpose |
 | --- | --- |
@@ -29,11 +29,13 @@ Apple Personal Teams support three active development apps per device and seven-
 
 ## Import and refresh your apps
 
-1. Install Personal Signer over USB using the existing signing identity. Sign in and connect LocalDevVPN.
-2. Tap **Import IPA** and choose an unsigned iPhoneOS development IPA in Files. Use a single app bundle without app extensions or nested apps. Bundled frameworks are supported. The compressed archive limit is 256 MB.
-3. Check the displayed name and bundle ID, then tap **Sign and Install**. For apps already installed, Personal Signer checks the application identifier against the Apple-issued profile. If you previously used a custom bundle rename, use an IPA with that exact identifier.
-4. Import a newer IPA with the same source bundle ID to update a managed app. Tap **Refresh** in its row. **Refresh All** uses the latest imported IPAs for confirmed managed apps, then refreshes the signer. Reopen Personal Signer to verify its own refresh.
-5. Use **Enable Expiration Reminders** to schedule local alerts 48 and 24 hours before the recorded profile expiry. Build 6 refreshes apps in the foreground.
+1. Update over the current signer with the same iLoader account and bundle settings. Connect LocalDevVPN, unlock the phone and check the pairing and sign-in.
+2. Use **Import IPA** and **Sign and Install** for each of two distinct apps. Each IPA must contain one iPhone app with no extensions or nested apps. Bundled frameworks are supported. Reimport the same source bundle ID and tap **Refresh** for an update.
+3. If an old app is in the plan, use **Stop Managing**. That pauses refreshes and reminders while retaining the archive and identity. **Remove Saved IPA** frees archive storage. Neither action removes the installed app or frees its actual iOS slot. Count Storage Probe and other installed free-development apps when planning space. Deleting an app from iOS can erase its data.
+4. Choose **Refresh Signer** to renew only this app before expiration. **Refresh All** processes the two managed apps first. A failed app stops the queue. The separate signer button still works independently. Reopen after a self-update and check the confirmation and new expiration. If Apple returns the same expiration, try later while the signer is still valid.
+5. **Enable Expiration Reminders** schedules local notifications 48 and 24 hours before expiration. Refresh is manual. Keep the app open and the phone unlocked while it works.
+
+The old IPA and individual resource caps are removed. Allow room for the saved IPA and at least two unpacked copies plus 128 MiB before installation. iOS may need more. Signing memory, archive metadata checks, framework compatibility and the iOS installer still apply. The [App Store upload table](https://developer.apple.com/help/app-store-connect/reference/app-uploads/maximum-build-file-sizes/) does not establish a universal development IPA limit.
 
 ## Source and licenses
 
@@ -41,7 +43,8 @@ The original project code is available under AGPL-3.0-only. The linked source re
 
 | Component | Role | Source |
 | --- | --- | --- |
-| SideSign | Apple developer portal, profiles, signing and ZIP handling | [Pinned GPL-3.0 source](https://github.com/SideStore/SideSign/tree/752d1ef602aa792a432ffa1e71646dc1ecf7363c) |
+| ZIPFoundation | Streaming IPA extraction | [MIT 0.9.21](https://github.com/weichsel/ZIPFoundation/tree/e7048f0569f0ba37df26f8357f560b9d25e9a284) |
+| SideSign | Apple developer portal, profiles and signing | [Pinned GPL-3.0 source](https://github.com/SideStore/SideSign/tree/752d1ef602aa792a432ffa1e71646dc1ecf7363c) |
 | AppleAuth | Local Apple authentication metadata in build 5 | [MIT source at v0.1.3](https://github.com/apple-auth/apple-auth/tree/v0.1.3) |
 | AnisetteKit | SideSign header types and compatibility | [Pinned AGPL-3.0 source](https://github.com/mahee96/AnisetteKit/tree/db8b41022697b6c19be8a5f01a1ce834145a2a26) |
 | minimuxer | Trusted pairing and developer installation | [Pinned AGPL-3.0 source](https://github.com/SideStore/minimuxer/tree/12be70dc2627307a16bfd2dc7a009080d5bec909) |

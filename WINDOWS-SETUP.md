@@ -2,7 +2,7 @@
 
 ## USB bootstrap
 
-1. Copy the three device IPAs from the Mac build to Windows. Keep the original unsigned Personal Signer IPA for recovery.
+1. Copy the unsigned signer IPA to Windows. The two Storage Probe builds are optional test files for the same app. Keep the original unsigned Personal Signer IPA for recovery.
 2. Install Apple's Windows device support. Confirm that Apple Devices or iTunes sees the unlocked iPhone over a USB data cable. Accept **Trust This Computer** and enter the passcode on the iPhone. For a read-only preflight, run `.\scripts\windows-usb-preflight.ps1` in PowerShell from the source folder. [Apple USB troubleshooting](https://support.apple.com/en-us/108643) · [Trust This Computer](https://support.apple.com/en-us/109054)
 3. Install [iLoader v2.4.2](https://github.com/nab138/iloader/releases/tag/v2.4.2). Select the iPhone and choose **Import IPA** with `PersonalSigner-proof-unsigned.ipa`. Use your own free Apple Account and complete Apple's two-factor prompt. iLoader signs on Windows and can use a custom authentication metadata provider. Record the signed bundle ID shown by the signer after first launch.
 4. On the iPhone, enable **Settings → Privacy & Security → Developer Mode** if needed. Restart and confirm the device prompt. Under **Settings → General → VPN & Device Management**, trust the developer account if prompted and allow the requested restart. Open Personal Signer. [Apple Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
@@ -17,6 +17,12 @@ For a USB bootstrap with local authentication metadata, [Sideloadly has a Local 
 2. Once the check succeeds, tap **Sign In** and use the same free Apple Account that signed the app over USB. Complete Apple's verification on the phone. The app stores its session, development private key and persistent authentication state in the device-only Keychain.
 3. Import Storage Probe build 1. Unplug the iPhone and turn the PC off before tapping **Sign and Install** in the Storage Probe row. Keep the phone unlocked on Wi-Fi with LocalDevVPN connected.
 4. After the Probe confirms data survives an in-place update, import an unsigned IPA from your project with **Import IPA**. If Apple reports its development certificate limit, use **Import My Development Certificate** with your own valid PKCS#12 export for the same Personal Team. Keep any existing certificate active if other apps still depend on it.
+
+## Build 7 update and on-device renewal
+
+Install `PersonalSigner-build-7-unsigned.ipa` over the existing signer using iLoader and the same account and bundle settings. It is the release copy of `PersonalSigner-proof-unsigned.ipa`. Keep the signer installed during this step. Confirm the build number, expiration and pairing after launch. Import each app separately and use **Sign and Install**. A phone with two other free-development apps already installed has no spare slot. **Stop Managing** excludes an app from the plan and leaves its installed copy untouched.
+
+Before the signer expires, connect LocalDevVPN on Wi-Fi and tap **Refresh Signer** or **Refresh All**. The signer goes last. Reopen it and check the later expiration and relaunch confirmation. If an app blocks the queue, use **Refresh Signer** independently. If the session is stale, use **Sign In Again** with the original account.
 
 ## USB recovery after expiration
 

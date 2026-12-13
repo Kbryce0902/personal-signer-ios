@@ -1,12 +1,12 @@
 # Personal Signer handoff
 
-Updated November 22, 2026. Target hardware is an iPhone 18 Pro Max running iOS 27.2.1.
+Updated December 12, 2026. Target hardware is an iPhone 18 Pro Max running iOS 27.2.1.
 
 ## Status
 
 The workspace started empty. It now contains the SwiftUI signer proof, a local-value test app, pinned package resolution, macOS IPA packaging, and Windows setup and recovery instructions.
 
-The local workspace is x86_64 Linux with no Xcode, Apple SDK or USB iPhone access. The initial Windows USB preflight timed out. GitHub Actions compiled and packaged the signer and both Storage Probe builds on a macOS runner. The user confirmed that the signer installed through iLoader and opened on the iPhone. The user also reported a trusted connection in PersonalSigner. On-device Apple provisioning, installation of Storage Probe and PC-off refresh still need hardware results.
+The local workspace is x86_64 Linux with no Xcode, Apple SDK or USB iPhone access. The initial Windows USB preflight timed out. GitHub Actions compiled and packaged the signer and both Storage Probe builds on a macOS runner. The user confirmed that the signer installed through iLoader and opened on the iPhone. The user also reported a trusted connection in PersonalSigner. The user confirmed sign-in, Probe installation and refresh on build 5 and reported several days of use on the previous release. PC-off self-renewal and a full three-app queue need hardware confirmation.
 
 ## Decisions
 
@@ -23,7 +23,7 @@ The local workspace is x86_64 Linux with no Xcode, Apple SDK or USB iPhone acces
 bash scripts/build-ipas.sh
 ```
 
-Use Xcode 27.2, the iPhoneOS SDK, Git and Python 3. The script fetches pinned local Swift packages for minimuxer and AnisetteKit. It checks the AnisetteKit revision, applies and verifies `scripts/anisette-cleanup.patch`, and verifies the AppleAuth v0.1.3 package archive against a pinned SHA-256. It rewraps AppleAuth’s static library for each slice in its own framework so Xcode can load it alongside IDevice without a duplicate header-map output. It builds `PersonalSigner` at build 6 and `StorageProbe` at builds 1 and 2. It uses `-configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -onlyUsePackageVersionsFromResolvedFile` with `ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO`. The unsigned IPAs go under `build/ipas`.
+Use Xcode 27.2, the iPhoneOS SDK, Git and Python 3. The script fetches pinned local Swift packages for minimuxer and AnisetteKit. It checks the AnisetteKit revision, applies and verifies `scripts/anisette-cleanup.patch`, and verifies the AppleAuth v0.1.3 package archive against a pinned SHA-256. It rewraps AppleAuth’s static library for each slice in its own framework so Xcode can load it alongside IDevice without a duplicate header-map output. It runs `bash scripts/test-signer.sh` against the pinned ZIPFoundation checkout, then builds `PersonalSigner` at build 7 and `StorageProbe` at builds 1 and 2. It uses `-configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -onlyUsePackageVersionsFromResolvedFile` with `ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO`. The unsigned IPAs go under `build/ipas`.
 
 The Actions workflow uses the standard `xcode-27` runner and selects Xcode 27.2. It signs in to neither Apple nor the test iPhone. Use the provenance recorded below to identify the exact source and runner for a test build.
 
@@ -84,7 +84,7 @@ Record the iOS build, signer build, terminal result and profile expiration befor
 | First install | With the PC unplugged and off, import build 1. Storage Probe opens with build 1 and a new install stamp. Save a value such as `probe-431`. | User reported success following the first-install instructions. PC power state, install stamp and saved value were not independently recorded |
 | Repeat refresh | Refresh build 1. The install stamp changes and the saved value remains. Repeat when Apple issues a later expiry and record the new date. | User reported success on iPhone. Exact expiry and PC power state were not recorded separately |
 | In-place upgrade | Import and install build 2 with build 1 still present. Confirm build 2, a new install stamp and the original saved value. | Pending |
-| Self-refresh | Choose **Refresh Probe, Then Signer**. Confirm the probe finishes before the signer updates. Reopen the signer and check the receipt, same identity, retained Keychain session and later expiry. A reinstall with the same expiry is partial evidence. | Pending |
+| Self-refresh | Choose **Refresh All**. Confirm the probe finishes before the signer updates. Reopen the signer and check the receipt, same identity, retained Keychain session and later expiry. A reinstall with the same expiry is partial evidence. | Pending |
 | Reboot with PC off | Reboot the iPhone, unlock, reconnect LocalDevVPN, and rediscover the port if needed. Refresh Storage Probe again and confirm the saved value. | Pending |
 | Interrupted refresh | Disconnect the local tunnel or stop the signer during an install attempt. Check the prior receipt and the pending state. Reconnect and retry in place. | Pending |
 | USB recovery | Reinstall the original signer IPA over USB with the same account and bundle identity. Rehearse in place, then repeat after a real expiry. Check that the signer launches and its stored setup remains. | Pending |
@@ -100,6 +100,23 @@ For an app without a receipt, the installer checks its original bundle ID and th
 
 The first release supports single-app IPAs without app extensions or nested apps. It does not request restricted capabilities. Import accepts local archives up to 256 MB. Refresh All handles confirmed managed apps before the signer. Builds in Files can be replaced in place by importing the newer IPA. Expiration reminders at 48 and 24 hours are opt-in. Refresh remains manual in this build.
 
-## Next implementation gate
+## Build 7 · two apps and independent signer renewal
 
-Install build 6 over the existing signer with the same USB signing options. Confirm the preserved Apple session and Probe receipt. Test the in-place Probe update, then an unsigned IPA from the user's own project. If the target is already installed, record the identity check and confirm app data survives the update. The self-refresh, reboot, interrupted refresh and USB recovery scenarios remain open.
+The user reported several days of working use, one usable personal app slot, and the 256 MB ceiling. Build 6 kept receipts even after a phone-side uninstall and offered no way to exclude an old app. This could reintroduce Storage Probe during a refresh. The exact prior device occupancy is unknown.
+
+- Show two managed app positions and the signer. Migrate up to two prior receipts with matching saved archives, preferring non-Probe apps and recent confirmations. **Stop Managing** persists the selection and cancels that app’s reminders. Removing a saved IPA leaves the signing identity and pending record intact. Neither action uninstalls anything. iOS counts other free-development apps too.
+- The new **Refresh Signer** action uses only the running signer. Stage a writable copy in protected storage and keep the exact profile identity. Skip the disruptive install if Apple returns no later expiry. The staged stamp, identity, build, profile UUID and expiry must match on relaunch. **Refresh All** looks up each selected app, stops on a missing app or failure, and otherwise submits the signer last. Use the independent button if a failed app blocks renewal.
+- One app bundle per IPA. ZIPFoundation 0.9.21 at `e7048f0569f0ba37df26f8357f560b9d25e9a284` reads ZIP64 and streams stored and deflated files with size and CRC checks. The MIT notice ships in the app. Copying and AFC upload use 1 MiB chunks, decompression uses 256 KiB chunks. File work runs off the main actor. Keep 128 MiB spare and budget for two unpacked copies before extraction. No fixed compressed, expanded or resource byte ceiling. Archive metadata limits remain at 200,000 paths, 32 MiB of path text, 1,024 bytes per path and a 4 MiB app plist. Actual feasibility depends on free storage, signing memory, the device and iOS installation services.
+- The build verifies the compiled AppIcon, license, unsigned bundle, device platform and checksums. Existing local dependency checkouts from build 6 need a fresh minimuxer checkout to pick up the updated patch. From the repository root, use a fresh clone or move the previous `.build-dependencies/minimuxer` aside before running `bash scripts/build-ipas.sh`.
+
+### Build 7 verification
+
+[Actions run 49048247741](https://github.com/Kbryce0902/personal-signer-ios/actions/runs/49048247741) built source `c175c5a8e5f7dc33f43e84600d56a5536bad676c` with Xcode 27.2 (27B52). The release copy `PersonalSigner-build-7-unsigned.ipa` is 10,558,655 bytes, SHA-256 `b77e37c2d3ecb71d35163bf952053b4491f07b40e08f05fb08982811cf407a12`. The downloaded archive matched GitHub's digest. Running `python3 scripts/verify-ipas.py ../build7/ipas` against the extracted artifact passed all three checksums, arm64 iPhoneOS metadata, no embedded profile, correct build numbers, icon and ZIPFoundation notice. The existing Bonjour delegate isolation warnings need attention before switching the project to Swift 6 language mode.
+
+The host test `bash scripts/test-signer.sh` passed two distinct IPA imports, 257 MiB stored and 520 MiB deflated resources with ZIP64 local headers, unsafe paths, nested extension rejection, CRC mismatch, legacy receipt migration, two selections, duplicates, overflow rejection, pause and persisted retry state. These are synthetic archive and state tests on macOS. The fixtures have no runnable app executable. On-device signing, the AFC upload and renewal still require iPhone testing.
+
+### Next hardware checks
+
+Install over the old signer using iLoader with the same Apple Account and bundle ID options. Keep the old install. Check Apple sign-in, pairing and previous app records. Unplug the phone, power down the PC, reconnect Wi-Fi and LocalDevVPN, and record the old signer expiry. Use **Refresh Signer** while the profile is valid. Reopen, verify the confirmation and a later expiry. If Apple offers no extension, retry before expiry. The phone still needs USB recovery if the signer expires.
+
+Test two distinct app IDs including a real IPA over 256 MiB. Check both apps launch and keep their local values. Try **Refresh All** with both slots assigned, then confirm both receipts and the signer relaunch. Pause a deleted test app and verify it stays paused across launch. Check a tunnel interruption, a reboot, and USB recovery. The user’s general success report does not establish any of these build 7 results.
