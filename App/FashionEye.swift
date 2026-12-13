@@ -1,7 +1,28 @@
 import SwiftUI
 import ImageIO
 
+enum Appearance: String, CaseIterable {
+    case system, light, dark
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+}
+
 @main struct FashionEye: App {
+    @AppStorage("appearance") private var appearance: Appearance = .system
     @State private var closet = Wardrobe()
     @State private var session = LookSession()
 
@@ -19,12 +40,13 @@ import ImageIO
                     }
                 } else {
                     TabView(selection: $session.tab) {
-                        Tab("Closet", systemImage: "hanger", value: 0) { ClosetView() }
+                        Tab("Closet", systemImage: "hanger", value: 0) { ClosetView(appearance: $appearance) }
                         Tab("Outfit Generator", systemImage: "sparkles", value: 1) { GeneratorView() }
                         Tab("Favorites", systemImage: "heart", value: 2) { FavoritesView() }
                     }
                 }
             }
+            .preferredColorScheme(appearance.scheme)
             .tint(Color.ink)
             .environment(closet).environment(session)
             .alert("FashionEye", isPresented: Binding(get: { closet.message != nil }, set: { if !$0 { closet.message = nil } })) {
@@ -37,6 +59,33 @@ import ImageIO
 extension Color {
     static let ink = Color(uiColor: .label)
     static let paper = Color(uiColor: .secondarySystemBackground)
+}
+
+// Resolve both colors from the same effective scheme, including manual overrides.
+// A raised sheet's system background may be gray, so use literal black and white.
+extension ColorScheme {
+    var actionFill: Color { self == .dark ? .white : .black }
+    var actionLabel: Color { self == .dark ? .black : .white }
+}
+
+struct ActionGlass: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .foregroundStyle(scheme.actionLabel)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(minHeight: 48)
+            .contentShape(Capsule())
+            .glassEffect(.regular.tint(scheme.actionFill).interactive(), in: Capsule())
+            .background(scheme.actionFill, in: Capsule())
+            .opacity(enabled ? 1 : 0.5)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.snappy(duration: 0.18), value: configuration.isPressed)
+    }
 }
 
 struct GlassSymbol: View {
@@ -147,6 +196,8 @@ struct PieceLine: View {
 }
 
 struct ClosetView: View {
+    @Binding var appearance: Appearance
+    @Environment(\.colorScheme) private var scheme
     @Environment(Wardrobe.self) private var closet
     @Environment(LookSession.self) private var session
     @State private var filter: Slot?
@@ -170,7 +221,7 @@ struct ClosetView: View {
                         Text("Add a top, bottoms and shoes, or a one-piece and shoes, for your first look.")
                             .foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button("Add clothing", systemImage: "plus") { adding = true }
-                            .buttonStyle(.glassProminent).controlSize(.large).padding(.top, 6)
+                            .buttonStyle(ActionGlass()).controlSize(.large).padding(.top, 6)
                     }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(uiColor: .systemGroupedBackground))
                 } else {
@@ -179,6 +230,18 @@ struct ClosetView: View {
             }
             .navigationTitle("Closet")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Picker("Appearance", selection: $appearance) {
+                            ForEach(Appearance.allCases, id: \.self) { mode in
+                                Label(mode.rawValue.capitalized, systemImage: mode.symbol).tag(mode)
+                            }
+                        }.pickerStyle(.inline)
+                    } label: {
+                        Label("Appearance", systemImage: "circle.lefthalf.filled")
+                    }
+                    .accessibilityValue(appearance.rawValue.capitalized)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Add clothing", systemImage: "plus") { adding = true }
                 }
@@ -238,10 +301,10 @@ struct ClosetView: View {
             Label(label, systemImage: slot?.symbol ?? "square.grid.2x2")
                 .font(.subheadline.weight(active ? .semibold : .medium))
                 .padding(.horizontal, 15).frame(minHeight: 42)
-                .foregroundStyle(active ? Color(uiColor: .systemBackground) : .ink)
+                .foregroundStyle(active ? scheme.actionLabel : Color.ink)
                 .contentShape(Capsule())
         }.buttonStyle(.plain)
-            .glassEffect(.regular.tint(active ? Color.ink : nil).interactive(), in: Capsule())
+            .glassEffect(.regular.tint(active ? scheme.actionFill : nil).interactive(), in: Capsule())
             .accessibilityAddTraits(active ? .isSelected : [])
     }
 }

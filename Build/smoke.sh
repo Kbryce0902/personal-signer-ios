@@ -11,7 +11,7 @@ cp Tests/Preview.swift App/
 sed -i '' '/\.tint(Color\.ink)/a\
             .onAppear { seedPreview(closet, session) }
 ' App/FashionEye.swift
-sed -i '' 's/@State private var adding = false/@State private var adding = ProcessInfo.processInfo.arguments.contains("-importtest")/' App/FashionEye.swift
+sed -i '' 's/@State private var adding = false/@State private var adding = ProcessInfo.processInfo.arguments.contains("-importtest") || ProcessInfo.processInfo.arguments.contains("-showpicker")/' App/FashionEye.swift
 sed -i '' '/^        .onChange(of: picker)/i\
         .onAppear { if ProcessInfo.processInfo.arguments.contains("-importtest"), data == nil { queue.begin([.capture(samplePhoto()), .capture(samplePhoto(.systemBlue)), .capture(samplePhoto(.systemGreen))]) } }
 ' App/Import.swift
@@ -66,8 +66,10 @@ capture() {
     xcrun simctl io "$udid" screenshot "$results/$file.png"
     xcrun simctl terminate "$udid" com.fashioneye.wardrobe
 }
+xcrun simctl ui "$udid" appearance light
 capture empty
-capture review -importtest
+capture picker-dark -showpicker -appearance dark
+capture review -importtest -appearance dark
 container=$(xcrun simctl get_app_container "$udid" com.fashioneye.wardrobe data)
 python3 - "$container/Library/Application Support/Closet/catalog.json" <<'CHECK'
 import json,sys
@@ -81,4 +83,7 @@ capture closet -fixture
 capture looks -fixture -looks
 xcrun simctl ui "$udid" appearance dark
 capture saved -fixture -saved
+capture dark-closet -fixture
+capture dark-looks -fixture -looks
+capture override-light -fixture -looks -appearance light
 xcrun simctl shutdown "$udid"

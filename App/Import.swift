@@ -95,7 +95,7 @@ struct ImportView: View {
                 VStack(spacing: 14) {
                     PhotosPicker(selection: $picker, maxSelectionCount: nil, selectionBehavior: .ordered, matching: .images) {
                         Label("Choose Photos", systemImage: "photo.stack").frame(maxWidth: .infinity)
-                    }.buttonStyle(.glassProminent)
+                    }.buttonStyle(ActionGlass())
                     Button { openCamera() } label: {
                         Label("Take Photo", systemImage: "camera").frame(maxWidth: .infinity)
                     }.buttonStyle(.glass)
@@ -126,7 +126,7 @@ struct ImportView: View {
                     data = nil
                     let cutout = queue.cutout
                     queue.retry(cutout: cutout)
-                }.buttonStyle(.glassProminent)
+                }.buttonStyle(ActionGlass())
             } else {
                 ProgressView().controlSize(.large)
                 Text("Analyzing photo…").font(.headline)
@@ -243,6 +243,7 @@ private struct Camera: UIViewControllerRepresentable {
 }
 
 struct PieceEditor: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(Wardrobe.self) private var closet
     @Environment(LookSession.self) private var session
     @Environment(\.dismiss) private var dismiss
@@ -351,8 +352,12 @@ struct PieceEditor: View {
             }
             if progress == nil {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(scan == nil ? "Save" : "Add", systemImage: "checkmark") { _ = save() }
-                        .labelStyle(.iconOnly).disabled(item.seasons.isEmpty)
+                    Button { _ = save() } label: {
+                        Label(scan == nil ? "Save" : "Add", systemImage: "checkmark")
+                            .labelStyle(.iconOnly).foregroundStyle(scheme.actionLabel)
+                    }
+                    .buttonStyle(.glassProminent).tint(scheme.actionFill)
+                    .disabled(item.seasons.isEmpty)
                 }
             }
         }
@@ -364,7 +369,7 @@ struct PieceEditor: View {
                     Button { _ = save() } label: {
                         Label(last ? "Add & Finish" : "Add & Next", systemImage: "checkmark")
                             .lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity)
-                    }.buttonStyle(.glassProminent).disabled(item.seasons.isEmpty)
+                    }.buttonStyle(ActionGlass()).disabled(item.seasons.isEmpty)
                 }.controlSize(.large).padding(.horizontal, 20).padding(.vertical, 10)
             }
         }

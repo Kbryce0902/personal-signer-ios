@@ -69,3 +69,9 @@ User confirmed FashionEye works on the phone. Keep com.fashioneye.wardrobe and t
 ### Import and styling checkpoint
 
 App/ReviewQueue.swift maintains order and unique request tickets so an old scan or double tap cannot advance another item. App/Import.swift uses ordered PhotosPicker selection, one active photo, editable results, retry and skip. The bottom action confirms one garment and advances only after a successful write. UIColor.label provides the adaptive tint for tabs and glass controls. No change to catalog storage or outfit ranking. Build/smoke.sh exercises the batch callbacks only in its temporary simulator copy.
+
+## 1.1.1 (4) appearance and contrast
+
+Closet's leading half-circle menu updates the AppStorage key appearance. System is the default and passes nil to preferredColorScheme on the window content. Light and Dark override it for the app. The same effective color scheme drives the fill and label of the main actions, selected category, locks and editor confirmation. Catalog format, importer behavior and app identifier are unchanged.
+
+Build/smoke.sh exercises forced Dark while the simulator is light (photo picker and review), System in both device appearances, and forced Light while the device is dark (generator). Check the menu, switching back to System and preference retention after a relaunch on the phone.

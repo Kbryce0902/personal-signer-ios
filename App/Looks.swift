@@ -92,7 +92,7 @@ struct GeneratorView: View {
                             Button { session.refresh(advance: true) } label: {
                                 Label(session.locked.isEmpty ? "Generate another" : "Style locked", systemImage: "sparkles")
                                     .lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity)
-                            }.buttonStyle(.glassProminent)
+                            }.buttonStyle(ActionGlass())
                             vote(look, 1, "hand.thumbsup")
                             vote(look, -1, "hand.thumbsdown")
                         }.controlSize(.large)
@@ -217,6 +217,7 @@ struct GeneratorView: View {
 }
 
 struct Board: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(LookSession.self) private var session
     let look: Outfit
     let swap: (Garment) -> Void
@@ -249,9 +250,9 @@ struct Board: View {
             Button { session.toggleLock(item) } label: {
                 Image(systemName: fixed ? "lock.fill" : "lock.open").font(.footnote.weight(.semibold))
                     .contentTransition(.symbolEffect(.replace))
-                    .foregroundStyle(fixed ? Color(uiColor: .systemBackground) : Color.ink)
+                    .foregroundStyle(fixed ? scheme.actionLabel : Color.ink)
                     .frame(width: 36, height: 36)
-                    .glassEffect(.regular.tint(fixed ? Color.ink : nil).interactive(), in: Circle())
+                    .glassEffect(.regular.tint(fixed ? scheme.actionFill : nil).interactive(), in: Circle())
                     .padding(6).contentShape(Rectangle())
             }.accessibilityLabel((fixed ? "Unlock " : "Lock ") + item.title)
         }.background(Color.paper, in: .rect(cornerRadius: 22))
@@ -326,7 +327,7 @@ struct FavoritesView: View {
                         Label("Keep a look", systemImage: "heart")
                     } description: {
                         Text("Tap the heart on an outfit to save the combination here.")
-                    } actions: { Button("Explore outfits") { session.tab = 1 }.buttonStyle(.glassProminent) }
+                    } actions: { Button("Explore outfits") { session.tab = 1 }.buttonStyle(ActionGlass()) }
                 }
             }.navigationTitle("Favorites")
         }
