@@ -1,6 +1,6 @@
 # Personal Signer
 
-Native SwiftUI iPhone signer using Apple Personal Team provisioning. Build 5 signed in on an iPhone 18 Pro Max on iOS 27.2.1. The user reported that Storage Probe installed and refreshed with its saved value intact. Build 9 guides pairing and sign-in beside each saved IPA and can link two existing apps to the refresh plan without installing either of them again. The signer refreshes last or on its own. See [HANDOFF.md](HANDOFF.md) for hardware coverage.
+Native SwiftUI iPhone signer using Apple Personal Team provisioning. Build 5 signed in on an iPhone 18 Pro Max on iOS 27.2.1. The user reported that Storage Probe installed and refreshed with its saved value intact. Build 10 reports iOS app-limit details, guides pairing and sign-in beside each saved IPA and can link two existing apps to the refresh plan without installing either of them again. The signer refreshes last or on its own. See [HANDOFF.md](HANDOFF.md) for hardware coverage.
 
 The signer uses Apple Personal Team provisioning and an iPhone-approved Remote Pairing record. The App Store build of LocalDevVPN supplies the local tunnel. Embedding a Packet Tunnel Provider requires the `com.apple.developer.networking.networkextension` entitlement with the `packet-tunnel-provider` value. The free-signed signer relies on the companion for that capability. Apple sign-in generates authentication metadata locally with AppleAuth. Build 5 and later include that provider and keep its device state in the iOS Keychain. The app has no remote signing or anisette endpoint. [Apple Network Extensions entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.networkextension) · [LocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044) · [AnisetteKit](https://github.com/mahee96/AnisetteKit/tree/db8b41022697b6c19be8a5f01a1ce834145a2a26)
 
@@ -12,7 +12,7 @@ Use a Mac with Xcode 27.2, the iPhoneOS SDK, Git and Python 3. The build script 
 bash scripts/build-ipas.sh
 ```
 
-Use a fresh clone for build 9, or move the old `.build-dependencies/minimuxer` checkout aside so the updated patch applies. The script runs the macOS archive and selection tests, builds arm64 device bundles with signing turned off, verifies the iPhoneOS Mach-O executables and bundle metadata, and writes these files under `build/ipas`. The **Build unsigned iOS IPAs** GitHub Actions workflow runs the same script on the `xcode-27` runner and supplies the files as an artifact.
+Use a fresh clone for build 10, or move the old `.build-dependencies/minimuxer` checkout aside so the updated patch applies. The script runs the macOS archive and selection tests, builds arm64 device bundles with signing turned off, verifies the iPhoneOS Mach-O executables and bundle metadata, and writes these files under `build/ipas`. The **Build unsigned iOS IPAs** GitHub Actions workflow runs the same script on the `xcode-27` runner and supplies the files as an artifact.
 
 | File | Purpose |
 | --- | --- |
@@ -39,7 +39,7 @@ An IPA can be imported before signing setup is complete. **Finish setup** and th
 
 ### What Refresh verifies
 
-**Check Installed Apps** compares identifiers from saved IPAs and free profiles with installed apps. The results can be partial. The plan counts linked apps, and the phone determines whether it has room for a new installation.
+**Check Installed Apps** compares the user app list and direct app lookups with free profiles and known app identifiers. Development signing metadata alone cannot determine which apps iOS counts. The inventory stays local. A limit rejection triggers a new scan. [Profile review and recovery](WINDOWS-SETUP.md#if-ios-reports-the-free-app-limit) describes optional single-profile removal for a deleted app. The results can be partial. The plan counts linked apps, and the phone determines whether it has room for a new installation.
 
 **Refresh** can update a managed app's profile in place when its build, identity and signing certificates match. The signer reads back the profile and checks the installed build before recording a confirmation. A confirmed profile can have the same expiry. Test launch separately. If the profile cannot be verified, the signer can fall back to an in-place installation. For a replacement IPA with the same build number, tap **Install Saved Build**. Updates with higher build numbers take the full install path.
 
