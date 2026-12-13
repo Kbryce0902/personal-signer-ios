@@ -144,3 +144,9 @@ Build 8 allowed IPA imports without pairing or sign-in, yet showed “Ready to s
 Build 9 offers the next setup action on each eligible app and displays the missing requirements at the top. It rechecks protected storage and the Apple session on foreground entry. Linking still needs pairing only. Signing and refresh need both. Neither importing a pairing file nor signing in silently installs an app.
 
 [Actions run 49095714475](https://github.com/Kbryce0902/personal-signer-ios/actions/runs/49095714475) passed with Xcode 27.2 on commit `8b4c63776acb81d98d366de50d3c91cbde491f9d`. The release copy `PersonalSigner-build-9-unsigned.ipa` is 10,611,430 bytes, SHA-256 `f2c5213fd60b35ce0f5c7857942f3f04b119bf1fccbf3b169c1072ea21f7c822`. The Actions archive digest, individual IPA checksums, device platform, build number, unsigned package and compiled setup prompts were verified. All four pairing and sign-in state combinations passed in the host tests. Verify file import, connection, Apple sign-in and both installed apps on the phone.
+
+## Build 10 • investigate an iOS free-app rejection
+
+Build 9 reported only the signer and one custom app after the second app was deleted, yet the installer returned a limit error. The older message hid the identifiers named by iOS and the scan omitted profiles without a matching installation. This is a confirmed reporting gap. The historical third identifier is unknown.
+
+The new report separates matches, unmatched profiles and the last installer response. Review is local. Never assume a profile is unused from its absence in the plan. Removal requires selecting a known app, explicit confirmation, two checks for installed apps, a fresh profile and device check, and a verified protected backup. Keep apps and certificates intact. Real-device behavior is still unverified.

@@ -26,6 +26,7 @@ private struct SignerView: View {
     @State private var showDiscovery = false
     @State private var showAccount = false
     @State private var removing: ImportedApp?
+    @State private var selectedProfile: ProfileReview?
 
     var body: some View {
         NavigationStack {
@@ -82,6 +83,7 @@ private struct SignerView: View {
                     }
                     .disabled(disabled || !proof.pairingImported)
                     if proof.checked {
+                        Text("Installed app matches").font(.headline)
                         ForEach(proof.found.keys.sorted(), id: \.self) { id in
                             VStack(alignment: .leading) {
                                 Text(proof.installedName(id))
@@ -90,10 +92,12 @@ private struct SignerView: View {
                         }
                         Text(proof.checkIncomplete
                              ? "Partial results. Some profiles or apps couldn’t be checked."
-                             : "Matches saved IPA identifiers and free profiles. Only iOS can confirm available slots.")
+                             : "Matches include saved IPAs and developer apps. This list alone cannot confirm free slots.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+
+                deviceReport
 
                 Section("Personal Signer") {
                     if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
@@ -189,6 +193,72 @@ private struct SignerView: View {
                     Task { await proof.importFile(kind, url: url, certificatePassword: secret) }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var deviceReport: some View {
+        if let target = proof.lastLimitTarget {
+            Section("Last iOS limit response") {
+                Text("While installing " + target).font(.subheadline)
+                if proof.lastLimitIDs.isEmpty {
+                    Text("No app IDs could be read from the installer response.")
+                } else {
+                    ForEach(proof.lastLimitIDs, id: \.self) { id in
+                        let bundle = String(id.dropFirst(11))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(proof.installedName(bundle))
+                            Text(id).font(.caption).textSelection(.enabled).foregroundStyle(.secondary)
+                            if proof.checked && proof.found[bundle] == nil {
+                                Label("No installed match", systemImage: "questionmark.circle")
+                                    .font(.footnote).foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                }
+                Text("These entries came from the last rejection. Retry after a change to get a new response.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        if proof.checked && !proof.profileReviews.isEmpty {
+            Section("Unmatched profiles") {
+                Text("These free profiles have no matching app in the scan. Extensions can also appear here. Only remove a profile for an app you know you deleted.")
+                    .font(.footnote)
+                ForEach(proof.profileReviews) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(proof.installedName(item.bundleID))
+                        Text(item.bundleID).font(.caption).textSelection(.enabled)
+                        Text("Profile expiry \(item.expiration.formatted())")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if item.removable {
+                            Button("Review Profile") { selectedProfile = item }
+                                .buttonStyle(.borderless)
+                        } else {
+                            Label("Read only", systemImage: "lock").font(.caption)
+                        }
+                    }
+                }
+            }
+            .disabled(disabled || !proof.pairingImported)
+            .alert(item: $selectedProfile) { item in
+                Alert(title: Text("Remove this profile?"),
+                      message: Text("\(item.bundleID)\n\nConfirm only if you deleted this app. A missed app or extension could stop launching. A local backup will be saved first. Expired profiles cannot be restored."),
+                      primaryButton: .destructive(Text("Back Up and Remove Profile")) {
+                          Task { await proof.removeUnmatched(item, peer: peer, port: port) }
+                      }, secondaryButton: .cancel())
+            }
+        }
+        if !proof.restoreIDs.isEmpty {
+            Section("Profile backups") {
+                ForEach(proof.restoreIDs, id: \.self) { id in
+                    Button("Restore " + proof.backupName(id)) {
+                        Task { await proof.restoreProfile(id, peer: peer, port: port) }
+                    }
+                }
+                Text("Restore only if needed. iOS can reject expired or incompatible profiles.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .disabled(disabled || !proof.pairingImported)
         }
     }
 

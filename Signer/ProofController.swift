@@ -26,6 +26,16 @@ final class ProofController: ObservableObject {
     @Published private(set) var found: [String: InstalledApp] = [:]
     @Published private(set) var checked = false
     @Published private(set) var checkIncomplete = false
+    @Published private(set) var profileReviews: [ProfileReview] = []
+    @Published private(set) var lastLimitIDs: [String] = []
+    @Published private(set) var lastLimitTarget: String?
+    @Published private(set) var restoreIDs: [UUID] = []
+
+    private func resetReport() {
+        checked = false
+        found = [:]
+        profileReviews = []
+    }
 
     func installedName(_ id: String) -> String {
         if id == Bundle.main.bundleIdentifier { return "Personal Signer" }
@@ -79,6 +89,7 @@ final class ProofController: ObservableObject {
                 return try files.importedApps()
             }.value
             saved.managedIDs = saved.selected(from: apps)
+            restoreIDs = Self.backups(files)
             runtime = Runtime(files: files, apple: apple, device: device)
             ready = true
             state = saved
@@ -94,8 +105,9 @@ final class ProofController: ObservableObject {
             case .pairing:
                 try runtime.device.importPairing(from: url)
                 pairingImported = true
-                checked = false
-                found = [:]
+                resetReport()
+                lastLimitIDs = []
+                lastLimitTarget = nil
                 status = "Pairing record imported. Connect LocalDevVPN and tap Check Connection. " + (signedIn ? "" : setup.guidance)
             case .ipa:
                 let signer = try AppIdentity(profile: Self.runningProfile())
@@ -161,33 +173,149 @@ final class ProofController: ObservableObject {
 
     func checkInstalled(peer: String, port: String) async {
         await run("Checking this iPhone…", fallback: "Couldn’t read the installed apps. Check the tunnel and retry.") { runtime in
-            checked = false
-            found = [:]
+            resetReport()
             let profile = try Self.runningProfile()
             _ = try await connect(runtime, peer: peer, port: port, profile: profile)
-            let profiles = try? await runtime.device.freeProfiles()
-            var ids = Set((profiles ?? []).map(\.bundleIdentifier))
-            checkIncomplete = !ids.contains(profile.bundleIdentifier)
-            ids.insert(profile.bundleIdentifier)
-            for id in Set(apps.map(\.id) + [ImportedApp.probeBundleID]) {
-                ids.insert(id)
-                let alternate = id + "." + profile.teamIdentifier
-                if ImportedApp.supportsBundleID(alternate) { ids.insert(alternate) }
+            try await scan(runtime, signer: AppIdentity(profile: profile))
+            status = "Found \(found.count) app matches and \(profileReviews.count) unmatched profiles. Only iOS determines the app limit."
+        }
+    }
+
+    private func savedIDs(_ signer: AppIdentity) -> Set<String> {
+        var ids = Set([ImportedApp.probeBundleID] + apps.map(\.id) + (state.apps?.keys.map { $0 } ?? []))
+        for id in Array(ids) {
+            let alternate = id + "." + signer.teamID
+            if ImportedApp.supportsBundleID(alternate) { ids.insert(alternate) }
+        }
+        return ids
+    }
+
+    private var protectedIDs: Set<String> {
+        let ids = state.managedIDs ?? []
+        return Set(ids + ids.compactMap { state.target(for: $0)?.bundleID })
+    }
+
+    private func scan(_ runtime: Runtime, signer: AppIdentity) async throws {
+        resetReport()
+        let profiles = try? await runtime.device.freeProfiles()
+        let inventory = try? await runtime.device.inventory()
+        let own = signer.bundleID
+        let known = savedIDs(signer)
+        let listed = lastLimitIDs.map { String($0.dropFirst(11)) }
+        let profileIDs = Set((profiles ?? []).map(\.bundleIdentifier))
+        var ids = known.union(profileIDs).union(listed).union([own])
+        for (id, development) in inventory ?? [:] where development { ids.insert(id) }
+        var incomplete = !profileIDs.contains(own) || inventory?[own] == nil
+        var results = [String: InstalledApp]()
+        var absent = Set<String>()
+        for id in ids.sorted() {
+            do {
+                if let app = try await runtime.device.installedApp(bundleID: id) {
+                    guard app.bundleID == id else { incomplete = true; continue }
+                    results[id] = app
+                } else if inventory?[id] != nil {
+                    incomplete = true
+                    results[id] = InstalledApp(bundleID: id, applicationID: nil, teamID: nil, build: nil)
+                } else {
+                    absent.insert(id)
+                }
+            } catch { incomplete = true }
+        }
+        guard results[own] != nil else {
+            throw ProofIssue.message("iOS didn’t return the running signer. Reconnect LocalDevVPN and check again.")
+        }
+        found = results
+        checkIncomplete = incomplete
+        profileReviews = (profiles ?? []).compactMap { profile -> ProfileReview? in
+            let id = profile.bundleIdentifier
+            guard absent.contains(id) else { return nil }
+            let removable = !incomplete && (try? AppIdentity(profile: profile)).map { identity in
+                ProfileReview.eligible(identity, signer: signer, inventory: inventory, protected: protectedIDs,
+                                       known: known, lookupAbsent: true)
+            } == true
+            return ProfileReview(id: profile.uuid, bundleID: id, expiration: profile.expirationDate, removable: removable)
+        }.sorted { $0.bundleID < $1.bundleID }
+        checked = true
+    }
+
+    private static func backupFolder(_ files: ProofFiles) -> URL {
+        files.root.appendingPathComponent("ProfileRecovery", isDirectory: true)
+    }
+
+    private static func backups(_ files: ProofFiles) -> [UUID] {
+        let entries = try? FileManager.default.contentsOfDirectory(at: backupFolder(files), includingPropertiesForKeys: nil)
+        return (entries ?? []).filter { $0.pathExtension == "mobileprovision" }.compactMap {
+            UUID(uuidString: $0.deletingPathExtension().lastPathComponent)
+        }
+    }
+
+    private static func backup(_ files: ProofFiles, id: UUID) -> URL {
+        backupFolder(files).appendingPathComponent(id.uuidString + ".mobileprovision")
+    }
+
+    func backupName(_ id: UUID) -> String {
+        guard let runtime else { return id.uuidString }
+        return (try? ProvisioningProfile(fileURL: Self.backup(runtime.files, id: id)))?.bundleIdentifier ?? id.uuidString
+    }
+
+    func removeUnmatched(_ review: ProfileReview, peer: String, port: String) async {
+        await run("Rechecking the selected profile…", fallback: "Removal couldn’t be verified. Check Installed Apps again before retrying.") { runtime in
+            let running = try Self.runningProfile()
+            let signer = try AppIdentity(profile: running)
+            let udid = try await connect(runtime, peer: peer, port: port, profile: running)
+            try await scan(runtime, signer: signer)
+            guard review.removable, review.id != running.uuid,
+                  profileReviews.contains(where: { $0.id == review.id && $0.bundleID == review.bundleID && $0.removable }),
+                  let profile = try await runtime.device.freeProfiles().first(where: { $0.uuid == review.id }),
+                  profile.bundleIdentifier == review.bundleID, profile.teamIdentifier == signer.teamID,
+                  profile.deviceIDs.contains(where: { AppleSigning.sameUDID($0, udid) }),
+                  try await runtime.device.installedApp(bundleID: review.bundleID) == nil else {
+                throw ProofIssue.message("The profile is protected or the device changed. Nothing was removed.")
             }
-            var results = [String: InstalledApp]()
-            for id in ids.sorted() {
-                do {
-                    if let installed = try await runtime.device.installedApp(bundleID: id), installed.bundleID == id {
-                        results[id] = installed
-                    }
-                } catch { checkIncomplete = true }
+            let folder = Self.backupFolder(runtime.files)
+            try ProofFiles.makeDirectory(folder)
+            let url = Self.backup(runtime.files, id: profile.uuid)
+            try ProofFiles.write(profile.data, to: url)
+            guard try Data(contentsOf: url) == profile.data else {
+                throw ProofIssue.message("Backup verification failed. Nothing was removed.")
             }
-            guard results[profile.bundleIdentifier] != nil else {
-                throw ProofIssue.message("iOS didn’t return the running signer. Reconnect LocalDevVPN and check again.")
+            restoreIDs = Self.backups(runtime.files)
+            resetReport()
+            try await runtime.device.removeProfile(profile.uuid)
+            let after = try await runtime.device.freeProfiles()
+            guard after.contains(where: { $0.bundleIdentifier == signer.bundleID }),
+                  !after.contains(where: { $0.uuid == profile.uuid }) else {
+                throw ProofIssue.message("Couldn’t verify removal. A protected backup is available.")
             }
-            found = results
-            checked = true
-            status = "Found \(results.count) matching apps. Use Link Installed App under a saved IPA to add it without reinstalling."
+            try? await scan(runtime, signer: signer)
+            status = "Removed the selected profile for \(profile.bundleIdentifier). Retry Sign and Install to check the limit."
+        }
+    }
+
+    func restoreProfile(_ id: UUID, peer: String, port: String) async {
+        await run("Restoring the selected profile…", fallback: "Restoration couldn’t be verified. The backup was kept.") { runtime in
+            let running = try Self.runningProfile()
+            let signer = try AppIdentity(profile: running)
+            let udid = try await connect(runtime, peer: peer, port: port, profile: running)
+            let url = Self.backup(runtime.files, id: id)
+            let profile = try ProvisioningProfile(fileURL: url)
+            guard profile.uuid == id, profile.isFreeProvisioningProfile, profile.teamIdentifier == signer.teamID,
+                  profile.bundleIdentifier != signer.bundleID, profile.expirationDate > Date(),
+                  profile.deviceIDs.contains(where: { AppleSigning.sameUDID($0, udid) }) else {
+                throw ProofIssue.message("The backup is expired or incompatible. Keep your apps installed.")
+            }
+            let current = try await runtime.device.freeProfiles()
+            guard !current.contains(where: { $0.bundleIdentifier == profile.bundleIdentifier && $0.uuid != id }) else {
+                throw ProofIssue.message("Another profile exists for this app. The backup was left untouched.")
+            }
+            if !current.contains(where: { $0.data == profile.data }) { try await runtime.device.renew(profile) }
+            guard try await runtime.device.freeProfiles().contains(where: { $0.data == profile.data }) else {
+                throw ProofIssue.message("Restoration couldn’t be verified. The backup was kept.")
+            }
+            try FileManager.default.removeItem(at: url)
+            restoreIDs = Self.backups(runtime.files)
+            resetReport()
+            status = "Verified the restored profile for \(profile.bundleIdentifier)."
         }
     }
 
@@ -430,11 +558,19 @@ final class ProofController: ObservableObject {
         do {
             try await runtime.device.install(stagingID: stagingID, appName: app.lastPathComponent)
         } catch {
+            if let issue = error as? MinimuxerError, case .installApp(let reason) = issue,
+               InstallFeedback.isLimit(reason) {
+                lastLimitIDs = InstallFeedback.listedIDs(reason)
+                lastLimitTarget = bundleID
+                status = "iOS reported the app limit. Checking installed apps and profiles…"
+                try? await scan(runtime, signer: signerIdentity)
+            }
             let detail = Self.display(error, fallback: "The installer didn’t confirm completion.")
             let prefix = profileFallback ? "Profile renewal couldn’t be verified. " : ""
             throw ProofIssue.message("\(name) · \(prefix)\(detail)")
         }
-        checked = false
+        resetReport()
+        if lastLimitTarget == bundleID { lastLimitTarget = nil; lastLimitIDs = [] }
 
         guard let sourceBundleID else {
             waitingForRelaunch = true

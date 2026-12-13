@@ -58,7 +58,36 @@ enum SignerTests {
         precondition(reloaded.receipt(for: app.id) != nil && reloaded.pendingInstall(for: second.id)?.stamp == stamp)
         print("PASS: legacy receipts, two slots, duplicate, overflow, pause, retry state and persistence")
 
+        let response = """
+        This device has reached the maximum number of installed apps using a free developer profile: {(
+            "12345ABCDE.example.signer.12345ABCDE", "12345ABCDE.example.first",
+            "12345ABCDE.example.old", "12345ABCDE.example.old"
+        )} /tmp/ABCDE12345.user.private unknown@example.org
+        """
+        precondition(InstallFeedback.listedIDs(response) == ["12345ABCDE.example.first", "12345ABCDE.example.old", "12345ABCDE.example.signer.12345ABCDE"])
+        precondition(!InstallFeedback.isLimit("Your maximum App ID limit has been reached"))
+        precondition(InstallFeedback.listedIDs("maximum number of installed apps").isEmpty)
         let signer = AppIdentity(bundleID: "test.signer.TEST", teamID: "TEST", applicationID: "TEST.test.signer.TEST")
+        let gone = AppIdentity(bundleID: "test.gone", teamID: "TEST", applicationID: "TEST.test.gone")
+        let active = [signer.bundleID: true, "example.active": true]
+        func eligible(_ id: AppIdentity, _ inventory: [String: Bool]?, protected: Set<String> = [],
+                      absent: Bool = true, known: Set<String>? = nil) -> Bool {
+            ProfileReview.eligible(id, signer: signer, inventory: inventory, protected: protected,
+                                   known: known ?? [id.bundleID], lookupAbsent: absent)
+        }
+        precondition(eligible(gone, active))
+        precondition(!eligible(gone, nil))
+        precondition(!eligible(gone, [:]))
+        precondition(!eligible(gone, active, known: []))
+        precondition(!eligible(gone, active, absent: false))
+        precondition(!eligible(gone, active, protected: [gone.bundleID]))
+        precondition(!eligible(gone, active.merging(["test.gone": false]) { a, _ in a }))
+        precondition(!eligible(signer, active))
+        precondition(!eligible(AppIdentity(bundleID: "example.active.widget", teamID: "TEST",
+                                           applicationID: "TEST.example.active.widget"), active))
+        precondition(!eligible(AppIdentity(bundleID: "example.old", teamID: "OTHER",
+                                           applicationID: "OTHER.example.old"), active))
+        print("PASS: iOS limit IDs, redaction, deleted-app eligibility and protected/active/extension/unknown identity guards")
         let original = AppIdentity(bundleID: app.id, teamID: "TEST", applicationID: "TEST." + app.id)
         let suffixed = AppIdentity(bundleID: second.id + ".TEST", teamID: "TEST", applicationID: "TEST." + second.id + ".TEST")
         var recovered = ProofState()

@@ -119,6 +119,14 @@ final class PairedDevice {
             .filter { $0.isFreeProvisioningProfile && ImportedApp.supportsBundleID($0.bundleIdentifier) }
     }
 
+    func inventory() async throws -> [String: Bool] {
+        try await muxer.core.userAppIdentifiers()
+    }
+
+    func removeProfile(_ uuid: UUID) async throws {
+        try await muxer.core.removeProvisioningProfile(id: uuid.uuidString)
+    }
+
     func renew(_ profile: ProvisioningProfile) async throws {
         try await muxer.core.installProvisioningProfile(profile: profile.data)
     }

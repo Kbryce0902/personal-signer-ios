@@ -1,5 +1,5 @@
 diff --git a/DeviceGateway/DeviceGatewayAPI.swift b/DeviceGateway/DeviceGatewayAPI.swift
-index 0a581fb..77deecd 100644
+index 0a581fb..24e52d7 100644
 --- a/DeviceGateway/DeviceGatewayAPI.swift
 +++ b/DeviceGateway/DeviceGatewayAPI.swift
 @@ -23,6 +23,20 @@ public struct PairedDeviceRecord: Sendable {
@@ -23,27 +23,32 @@ index 0a581fb..77deecd 100644
  public protocol DeviceGatewayAPI: AnyObject, Sendable {
      var requiresUsbmuxd: Bool { get }
      var pairingFileType: PairingProtocol { get }
-@@ -47,6 +61,7 @@ public protocol DeviceGatewayAPI: AnyObject, Sendable {
+@@ -47,6 +61,8 @@ public protocol DeviceGatewayAPI: AnyObject, Sendable {
      func installProvisioningProfile(profile: Data) async throws
      func removeProvisioningProfile(id: String) async throws
      func dumpProfiles(docsPath: String) async throws -> String
++    func userAppIdentifiers() async throws -> [String: Bool]
 +    func lookupInstalledApp(bundleID: String) async throws -> InstalledAppMetadata?
      func removeApp(bundleId: String) async throws
      func sendIpaAfc(bundleId: String, ipaBytes: Data) async throws
      func sendAppBundleAfc(bundleId: String, appURL: URL) async throws
-@@ -93,3 +108,10 @@ public extension DeviceGatewayAPI {
+@@ -93,3 +109,14 @@ public extension DeviceGatewayAPI {
          getPort(for: pairingFileType)
      }
  }
 +
 +
 +public extension DeviceGatewayAPI {
++    func userAppIdentifiers() async throws -> [String: Bool] {
++        throw CocoaError(.featureUnsupported)
++    }
++
 +    func lookupInstalledApp(bundleID: String) async throws -> InstalledAppMetadata? {
 +        throw CocoaError(.featureUnsupported)
 +    }
 +}
 diff --git a/DeviceGateway/idevice/IdeviceGateway.swift b/DeviceGateway/idevice/IdeviceGateway.swift
-index e9310d0..236a315 100644
+index e9310d0..bce499a 100644
 --- a/DeviceGateway/idevice/IdeviceGateway.swift
 +++ b/DeviceGateway/idevice/IdeviceGateway.swift
 @@ -925,8 +925,9 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
@@ -58,10 +63,54 @@ index e9310d0..236a315 100644
                          try fileData.withUnsafeBytes { (buf: UnsafeRawBufferPointer) in
                              if let baseAddress = buf.baseAddress?.assumingMemoryBound(to: UInt8.self) {
                                  let writeErr = afc_file_write(fileHandle, baseAddress, fileData.count)
-@@ -972,6 +973,56 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+@@ -972,6 +973,100 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
          }
      }
  
++    // Values indicate a development signing identity, not a free-profile quota decision.
++    public func userAppIdentifiers() async throws -> [String: Bool] {
++        try await withFFIDispatch {
++            try self.verifyInitialized()
++            return try self.performWithEitherService(
++                connectRP: installation_proxy_connect_rsd,
++                connectLockdown: installation_proxy_connect,
++                cleanup: installation_proxy_client_free,
++                serviceName: "instproxy"
++            ) { client in
++                var result: UnsafeMutableRawPointer?
++                var count = 0
++                let error = installation_proxy_get_apps(client, "User", nil, 0, &result, &count)
++                if let error {
++                    defer { idevice_error_free(error) }
++                    throw IdeviceGatewayError(.serviceError, reason: "User app inventory failed")
++                }
++                guard count > 0, let result else {
++                    throw IdeviceGatewayError(.serviceError, reason: "User app inventory unavailable")
++                }
++                let entries = result.assumingMemoryBound(to: plist_t?.self)
++                defer {
++                    for index in 0..<count {
++                        if let entry = entries[index] { plist_free(entry) }
++                    }
++                    free(result)
++                }
++                var identifiers = [String: Bool]()
++                for index in 0..<count {
++                    guard let entry = entries[index],
++                          let node = plist_dict_get_item(entry, "CFBundleIdentifier"),
++                          let id = self.getRustPlistString(node), !id.isEmpty else {
++                        throw IdeviceGatewayError(.serviceError, reason: "Partial user app inventory")
++                    }
++                    let signer = plist_dict_get_item(entry, "SignerIdentity").flatMap {
++                        self.getRustPlistString($0)
++                    } ?? ""
++                    identifiers[id] = signer.hasPrefix("Apple Development:") || signer.hasPrefix("iPhone Developer:")
++                }
++                return identifiers
++            }
++        }
++    }
++
 +    public func lookupInstalledApp(bundleID: String) async throws -> InstalledAppMetadata? {
 +        try await withFFIDispatch {
 +            try self.verifyInitialized()
@@ -116,25 +165,32 @@ index e9310d0..236a315 100644
          debugLog("[IdeviceGateway] getAppPaths() called, appId: \(appId)")
          return try performWithEitherService(
 diff --git a/Sources/MinimuxerApi.swift b/Sources/MinimuxerApi.swift
-index 419b667..509cdf2 100644
+index 419b667..481c566 100644
 --- a/Sources/MinimuxerApi.swift
 +++ b/Sources/MinimuxerApi.swift
-@@ -113,6 +113,7 @@ public protocol MinimuxerAPI: AnyObject {
+@@ -113,6 +113,8 @@ public protocol MinimuxerAPI: AnyObject {
      func sendAppBundleAfc(bundleId: String, appURL: URL) async throws
      func installIpa(bundleId: String) async throws
      func installAppBundle(bundleId: String, appName: String) async throws
++    func userAppIdentifiers() async throws -> [String: Bool]
 +    func lookupInstalledApp(bundleID: String) async throws -> InstalledAppMetadata?
      func removeApp(bundleId: String) async throws
      func wipeContainer(identifier: String) async throws
      func debugApp(appId: String) async throws
 diff --git a/Sources/MinimuxerImpl.swift b/Sources/MinimuxerImpl.swift
-index 4c05971..4fa8ffb 100644
+index 4c05971..deaddd8 100644
 --- a/Sources/MinimuxerImpl.swift
 +++ b/Sources/MinimuxerImpl.swift
-@@ -442,6 +442,12 @@ final internal class MinimuxerImpl: MinimuxerAPI {
+@@ -442,6 +442,18 @@ final internal class MinimuxerImpl: MinimuxerAPI {
          }
      }
  
++    func userAppIdentifiers() async throws(MinimuxerError) -> [String: Bool] {
++        try await runWithChecks("while listing user applications", catchAll: MinimuxerError.lookupApps) {
++            try await self.gateway.userAppIdentifiers()
++        }
++    }
++
 +    func lookupInstalledApp(bundleID: String) async throws(MinimuxerError) -> InstalledAppMetadata? {
 +        try await runWithChecks("while checking installed app identity", catchAll: MinimuxerError.lookupApps) {
 +            try await self.gateway.lookupInstalledApp(bundleID: bundleID)

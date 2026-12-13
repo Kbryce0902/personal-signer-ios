@@ -246,12 +246,57 @@ enum SigningSetup: Equatable {
     }
 }
 
+struct ProfileReview: Identifiable {
+    let id: UUID
+    let bundleID: String
+    let expiration: Date
+    let removable: Bool
+
+    // Never infer absence from a failed lookup or from the refresh plan alone.
+    static func eligible(_ identity: AppIdentity, signer: AppIdentity, inventory: [String: Bool]?,
+                         protected: Set<String>, known: Set<String>, lookupAbsent: Bool) -> Bool {
+        guard lookupAbsent, let inventory, inventory[signer.bundleID] != nil,
+              identity.teamID == signer.teamID,
+              identity.applicationID == signer.teamID + "." + identity.bundleID,
+              ImportedApp.supportsBundleID(identity.bundleID),
+              known.contains(identity.bundleID) else { return false }
+        let target = identity.bundleID.lowercased()
+        let excluded = protected.union(inventory.keys).union([signer.bundleID, "dev.kellen.personalsigner.proof"])
+        return !excluded.contains { value in
+            let other = value.lowercased()
+            return target == other || target.hasPrefix(other + ".") || other.hasPrefix(target + ".")
+        }
+    }
+}
+
 enum InstallFeedback {
+    static func isLimit(_ reason: String) -> Bool {
+        let lower = reason.lowercased()
+        guard !lower.contains("maximum app id"), !lower.contains("maximum number of app ids") else { return false }
+        return lower.contains("maximum number of installed apps") || lower.contains("maximum number of apps")
+            || lower.contains("maximum number of free") || lower.contains("freeapplimit")
+    }
+
+    // Extract only app identifiers. The proxy can include paths and device info in the same error.
+    static func listedIDs(_ reason: String) -> [String] {
+        guard isLimit(reason) else { return [] }
+        let text = String(reason.prefix(16384))
+        let pattern = #"(?<![A-Za-z0-9_.@/-])[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?![A-Za-z0-9_.@/-])"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let ids = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match -> String? in
+            guard let r = Range(match.range, in: text) else { return nil }
+            let value = String(text[r])
+            return ImportedApp.supportsBundleID(String(value.dropFirst(11))) ? value : nil
+        }
+        return Array(Set(ids).sorted().prefix(20))
+    }
+
+
     static func detail(_ reason: String) -> String {
         let lower = reason.lowercased()
-        if lower.contains("maximum number of installed apps") || lower.contains("maximum number of apps")
-            || lower.contains("maximum number of free") || lower.contains("freeapplimit") {
-            return "iOS reports the free app limit. Use Check Installed Apps and link an existing copy before trying another install."
+        if isLimit(reason) {
+            let extra = listedIDs(reason).isEmpty ? " No team-prefixed app IDs were returned." : ""
+            return "iOS reported its free app limit." + extra + " Review the device report below."
         }
         if lower.contains("0xe8008029") || lower.contains("signature version") {
             return "iOS rejected the code signature version (0xE8008029). Rebuild the IPA with a current toolchain."
