@@ -19,7 +19,7 @@ test -x "$app/FashionEye"
 test -f "$app/Assets.car"
 test ! -e "$app/embedded.mobileprovision"
 test ! -e "$app/_CodeSignature"
-xcrun lipo -verify_arch arm64 "$app/FashionEye"
+xcrun lipo "$app/FashionEye" -verify_arch arm64
 xcrun vtool -show-build "$app/FashionEye"
 file "$app/FashionEye"
 ipa="$PWD/out/FashionEye-1.0.0-unsigned.ipa"

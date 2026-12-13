@@ -23,3 +23,11 @@ Vision supplies general image labels. There is no bundled, custom-trained clothi
 The search considers at most one layer and one accessory. It trades exhaustive enumeration for predictable work. Feedback is local, and a small closet may have no high-quality alternatives. Visual taste is subjective. Synthetic tests exercise logic and do not establish real-photo accuracy.
 
 On the target phone, verify personal signing, camera permission and denial, camera rotation, HEIC import, segmentation under mixed lighting, correction, relaunch persistence, locked swaps, dark appearance, rating changes, and continued access after a signing refresh. Compare recommendations with the owner's preferences and collect representative misclassifications before tuning thresholds.
+
+## Validation log
+
+- The portable Swift tests passed on Linux and on macOS with Xcode 26.6. Tests/main.swift ran 840 assertions over 25 synthetic garments, including all 16 occasion and season combinations. Top picks included a white button-down, black trousers, navy blazer and black dress shoes for formal spring, and a white T-shirt, navy joggers and white sneakers for athletic summer. A red top with navy jeans outranked the same top with saturated green jeans. Competing complex prints, missing shoes and incompatible locks returned no matches.
+- Tests/ScanChecks.swift passed 10 synthetic RGBA fixtures and three label cases. The fixtures exercise the image measurements after segmentation. They do not exercise Vision's real camera performance.
+- Tests/Storage.swift passed reload, edits, deletion, favorite and vote persistence, cleanup of dependent records, and protection of a corrupt catalog.
+- The icon renderer moved from a three-channel drawing surface to an opaque 32-bit bitmap. Custom SwiftUI colors now use explicit Color references for ShapeStyle inference.
+- The release target compiled on Xcode 26.6. The initial packaging check put the executable after the architecture list in lipo. Its corrected command passes the file before -verify_arch arm64.
