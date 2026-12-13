@@ -216,6 +216,36 @@ struct ProofState: Codable {
     }
 }
 
+enum SigningSetup: Equatable {
+    case needsPairing, needsAccount, ready
+
+    init(hasPairing: Bool, signedIn: Bool) {
+        self = !hasPairing ? .needsPairing : (signedIn ? .ready : .needsAccount)
+    }
+
+    var canLink: Bool { self != .needsPairing }
+    var canSign: Bool { self == .ready }
+
+    var nextStep: String? {
+        switch self {
+        case .needsPairing: return "Pairing required"
+        case .needsAccount: return "Sign-in required"
+        case .ready: return nil
+        }
+    }
+
+    var guidance: String {
+        switch self {
+        case .needsPairing:
+            return "Import this iPhone’s Remote Pairing file to link or install apps. If you need a new file, connect by USB and use Manage Pairing File → Export in iLoader."
+        case .needsAccount:
+            return "Sign in with the Apple Account used in iLoader to sign or refresh. You can already link installed apps."
+        case .ready:
+            return "Keep LocalDevVPN connected and the iPhone unlocked while linking or refreshing."
+        }
+    }
+}
+
 enum InstallFeedback {
     static func detail(_ reason: String) -> String {
         let lower = reason.lowercased()

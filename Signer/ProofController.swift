@@ -43,6 +43,25 @@ final class ProofController: ObservableObject {
     private var runtime: Runtime?
     private var verificationContinuation: CheckedContinuation<TwoFactorResponse, Never>?
 
+    var setup: SigningSetup {
+        SigningSetup(hasPairing: pairingImported, signedIn: signedIn)
+    }
+
+    // Returning from Files or unlocking can change access to protected storage.
+    func recheckSetup() {
+        guard let runtime, !busy, !waitingForRelaunch, UIApplication.shared.isProtectedDataAvailable else { return }
+        let before = setup
+        pairingImported = runtime.device.hasPairing
+        do {
+            let team = try Self.runningProfile().teamIdentifier
+            signedIn = try runtime.apple.isSignedIn(teamID: team)
+            if setup != before { status = setup.guidance }
+        } catch {
+            signedIn = false
+            status = Self.display(error, fallback: "Couldn’t check Apple sign-in. Unlock the phone and try again.")
+        }
+    }
+
     func start() async {
         guard runtime == nil else { return }
         do {
@@ -75,7 +94,9 @@ final class ProofController: ObservableObject {
             case .pairing:
                 try runtime.device.importPairing(from: url)
                 pairingImported = true
-                status = "Pairing record imported. Run Check Connection to verify it."
+                checked = false
+                found = [:]
+                status = "Pairing record imported. Connect LocalDevVPN and tap Check Connection. " + (signedIn ? "" : setup.guidance)
             case .ipa:
                 let signer = try AppIdentity(profile: Self.runningProfile())
                 let files = runtime.files
@@ -84,7 +105,10 @@ final class ProofController: ObservableObject {
                 }.value
                 apps.removeAll { $0.bundleID == app.bundleID }
                 apps.append(app)
-                status = isManaged(app) ? "Tap Refresh to install the new build of \(app.name)." : "\(app.name) is ready to sign."
+                let next = setup.canSign
+                    ? (isManaged(app) ? "Tap Refresh for a newer build." : "Link the installed copy or sign and install a new app.")
+                    : setup.guidance
+                status = "Saved \(app.name). \(next)"
             case .certificate:
                 let bytes = try ProofFiles.readImport(url, maxBytes: 1024 * 1024)
                 let identity = try AppIdentity(profile: Self.runningProfile())
@@ -431,11 +455,7 @@ final class ProofController: ObservableObject {
 
     private func checkPreviousInstall(profile: ProvisioningProfile, files: ProofFiles) {
         guard let pending = state.pending else {
-            if pairingImported && signedIn {
-                status = "Ready to install or refresh apps."
-            } else {
-                status = "Import the pairing record and check Apple setup to begin."
-            }
+            status = setup.guidance
             return
         }
         guard pending.isSigner else {

@@ -12,6 +12,7 @@ struct SignerApp: App {
 
 @MainActor
 private struct SignerView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var proof = ProofController()
     @StateObject private var discovery = PairingDiscovery()
     @AppStorage("tunnel-peer") private var peer = "10.7.0.1"
@@ -29,6 +30,17 @@ private struct SignerView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if proof.ready && !proof.waitingForRelaunch && !canInstall {
+                    Section("Finish setup") {
+                        Label(proof.pairingImported ? "Pairing record saved" : "Pairing record missing",
+                              systemImage: proof.pairingImported ? "checkmark.circle.fill" : "exclamationmark.circle")
+                        Label(proof.signedIn ? "Signed in" : "Apple sign-in required",
+                              systemImage: proof.signedIn ? "checkmark.circle.fill" : "exclamationmark.circle")
+                        Text(proof.setup.guidance).font(.footnote)
+                        setupAction
+                    }
+                    .disabled(disabled)
+                }
                 Section {
                     HStack {
                         Label("Refresh plan", systemImage: "square.stack.3d.up.fill")
@@ -157,6 +169,9 @@ private struct SignerView: View {
                 await proof.start()
                 await proof.updateReminders()
             }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { proof.recheckSetup() }
+            }
             .alert(item: $removing) { app in
                 Alert(title: Text("Remove saved IPA for \(app.name)?"),
                       message: Text("This removes the local archive only. Import it again to resume refreshes. Your installed app and its data stay on the phone."),
@@ -182,7 +197,23 @@ private struct SignerView: View {
     }
 
     private var canInstall: Bool {
-        proof.pairingImported && proof.signedIn
+        proof.setup.canSign
+    }
+
+    @ViewBuilder
+    private var setupAction: some View {
+        switch proof.setup {
+        case .needsPairing:
+            Button { importFile(.pairing) } label: {
+                Label("Import Pairing Record", systemImage: "doc.badge.plus")
+            }
+        case .needsAccount:
+            Button { showAccount = true } label: {
+                Label("Sign In", systemImage: "person.crop.circle")
+            }
+        case .ready:
+            EmptyView()
+        }
     }
 
     private func appSection(_ app: ImportedApp) -> some View {
@@ -201,30 +232,35 @@ private struct SignerView: View {
                 LabeledContent("Last confirmed") { Text(receipt.confirmedAt, format: .dateTime) }
                 LabeledContent("Status", value: pending != nil ? "Retry needed" : (!managed ? "Paused" : (receipt.expiresAt > Date() ? "Managed" : "Expired")))
             } else {
-                LabeledContent("Status", value: managed ? "Linked · refresh to verify" : (pending == nil ? "Ready to sign" : "Retry needed"))
+                let savedStatus = managed ? "Linked · refresh to verify" : (pending == nil ? "Imported" : "Retry needed")
+                LabeledContent("Status", value: proof.setup.nextStep ?? savedStatus)
             }
             if managed || proof.installedApps.count < ProofState.capacity {
-                if !managed {
+                if !managed && proof.setup.canLink {
                     Button("Link Installed App") {
                         Task { await proof.link(app, peer: peer, port: port) }
                     }
-                    .disabled(!proof.pairingImported)
                 }
-                Button(managed ? "Refresh" : (receipt == nil ? "Sign and Install" : "Install and Resume")) {
-                    Task { await proof.install(app, peer: peer, port: port) }
+                if canInstall {
+                    Button(managed ? "Refresh" : (receipt == nil ? "Sign and Install" : "Install and Resume")) {
+                        Task { await proof.install(app, peer: peer, port: port) }
+                    }
+                } else {
+                    Text(proof.setup.guidance).font(.footnote).foregroundStyle(.secondary)
+                    setupAction
                 }
-                .disabled(!canInstall)
             } else {
                 Text("Both app slots are assigned. Stop managing one to switch apps.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if managed {
-                Button("Install Saved Build") {
-                    Task { await proof.install(app, peer: peer, port: port, reinstall: true) }
+                if canInstall {
+                    Button("Install Saved Build") {
+                        Task { await proof.install(app, peer: peer, port: port, reinstall: true) }
+                    }
+                    Text("Refresh can renew the profile alone. To replace the app with a different IPA of the same build number, use Install Saved Build.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
-                .disabled(!canInstall)
-                Text("Refresh can renew the profile alone. To replace the app with a different IPA of the same build number, use Install Saved Build.")
-                    .font(.footnote).foregroundStyle(.secondary)
                 Button("Stop Managing") { proof.stopManaging(app) }
                 Text("Keeps the app and its data. This only removes it from Refresh All and reminders.")
                     .font(.footnote).foregroundStyle(.secondary)

@@ -136,3 +136,9 @@ The macOS tests cover linking two installed identities, deduplicating aliases, r
 ### Build 8 artifact
 
 [Actions run 49066759181](https://github.com/Kbryce0902/personal-signer-ios/actions/runs/49066759181) succeeded with Xcode 27.2 on commit `ee22977ffe16986055be0b0b29355b38abb476dd`. The downloaded artifact matched GitHub’s SHA-256. All three IPA checksums and the local verifier passed. The release copy `PersonalSigner-build-8-unsigned.ipa` is 10,598,190 bytes, SHA-256 `75f85f3100c607cfabfeb14fd971ad0044ade33f85b1763e1e3ad92649ad76b2`. The arm64 iPhoneOS executable contains all three new action labels. Hardware verification remains open.
+
+## Build 9 • signing setup
+
+Build 8 allowed IPA imports without pairing or sign-in, yet showed “Ready to sign” for any newly imported archive. If Remove Saved IPA worked and Link Installed App was disabled, the current installation had no detected pairing record. The screenshot alone does not explain why. Sign and Install also needs a valid local Apple session.
+
+Build 9 offers the next setup action on each eligible app and displays the missing requirements at the top. It rechecks protected storage and the Apple session on foreground entry. Linking still needs pairing only. Signing and refresh need both. Neither importing a pairing file nor signing in silently installs an app.

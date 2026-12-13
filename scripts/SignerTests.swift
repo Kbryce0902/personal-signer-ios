@@ -3,6 +3,16 @@ import Foundation
 @main
 enum SignerTests {
     static func main() throws {
+        for paired in [false, true] {
+            for signed in [false, true] {
+                let setup = SigningSetup(hasPairing: paired, signedIn: signed)
+                precondition(setup.canLink == paired)
+                precondition(setup.canSign == (paired && signed))
+                precondition((setup.nextStep == nil) == setup.canSign)
+                precondition(setup == (!paired ? .needsPairing : (signed ? .ready : .needsAccount)))
+            }
+        }
+        print("PASS: missing pairing, signed-in only, linking without sign-in and fully ready states")
         let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let files = ProofFiles(testRoot: root)
         let app = try files.importIPA(from: root.appendingPathComponent("large.ipa"), signerBundleID: "test.signer")
