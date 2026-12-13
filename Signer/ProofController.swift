@@ -2,6 +2,7 @@ import Foundation
 import Minimuxer
 import SideSign
 import SwiftUI
+import UIKit
 import UserNotifications
 
 enum SetupFile: String, Identifiable {
@@ -32,7 +33,7 @@ final class ProofController: ObservableObject {
     private var runtime: Runtime?
     private var verificationContinuation: CheckedContinuation<TwoFactorResponse, Never>?
 
-    func start() {
+    func start() async {
         guard runtime == nil else { return }
         do {
             let files = try ProofFiles()
@@ -40,12 +41,15 @@ final class ProofController: ObservableObject {
             let device = PairedDevice(files: files)
             let profile = try Self.runningProfile()
             let identity = try AppIdentity(profile: profile)
-            let saved = try files.readState()
+            var saved = try files.readState()
             ownExpiration = profile.expirationDate
             pairingImported = device.hasPairing
             signedIn = try apple.isSignedIn(teamID: identity.teamID)
-            apps = try files.importedApps()
-            try files.cleanStagingOnLaunch()
+            apps = try await Task.detached(priority: .userInitiated) {
+                try files.cleanStagingOnLaunch()
+                return try files.importedApps()
+            }.value
+            saved.managedIDs = saved.selected(from: apps)
             runtime = Runtime(files: files, apple: apple, device: device)
             ready = true
             state = saved
@@ -64,9 +68,13 @@ final class ProofController: ObservableObject {
                 status = "Pairing record imported. Run Check Connection to verify it."
             case .ipa:
                 let signer = try AppIdentity(profile: Self.runningProfile())
-                let app = try runtime.files.importIPA(from: url, signerBundleID: signer.bundleID)
-                apps = try runtime.files.importedApps()
-                status = "\(app.name) is ready to sign."
+                let files = runtime.files
+                let app = try await Task.detached(priority: .userInitiated) {
+                    try files.importIPA(from: url, signerBundleID: signer.bundleID)
+                }.value
+                apps.removeAll { $0.bundleID == app.bundleID }
+                apps.append(app)
+                status = isManaged(app) ? "Tap Refresh to install the new build of \(app.name)." : "\(app.name) is ready to sign."
             case .certificate:
                 let bytes = try ProofFiles.readImport(url, maxBytes: 1024 * 1024)
                 let identity = try AppIdentity(profile: Self.runningProfile())
@@ -110,24 +118,62 @@ final class ProofController: ObservableObject {
     }
 
     var installedApps: [ImportedApp] {
-        apps.filter { state.receipt(for: $0.bundleID) != nil }
+        (state.managedIDs ?? []).compactMap { id in apps.first { $0.bundleID == id } }
+    }
+
+    func isManaged(_ app: ImportedApp) -> Bool {
+        state.managedIDs?.contains(app.bundleID) == true
+    }
+
+    func stopManaging(_ app: ImportedApp) {
+        guard let runtime, !busy, !waitingForRelaunch else { return }
+        do {
+            var next = state
+            next.managedIDs?.removeAll { $0 == app.bundleID }
+            try saveState(next, files: runtime.files)
+            UNUserNotificationCenter.current().removePendingNotificationRequests(
+                withIdentifiers: [48, 24].map { "expires.\(app.bundleID).\($0)" })
+            status = "\(app.name) is out of Refresh All. Its IPA and signing identity are saved. An installed copy still counts toward iOS’s limit."
+        } catch {
+            status = "Couldn’t save the change. Try again after unlocking the iPhone."
+        }
+    }
+
+    func removeArchive(_ app: ImportedApp) {
+        guard let runtime, !busy, !waitingForRelaunch, !isManaged(app) else { return }
+        do {
+            try FileManager.default.removeItem(at: runtime.files.ipaURL(for: app.bundleID))
+            apps.removeAll { $0.bundleID == app.bundleID }
+            status = "Removed the saved IPA. Any installed copy and its data are unchanged."
+        } catch {
+            status = "Couldn’t remove that saved IPA. Unlock the iPhone and retry."
+        }
     }
 
     func install(_ app: ImportedApp, peer: String, port: String) async {
         await run("Connecting to this iPhone…", fallback: "The install was not confirmed. Check the local tunnel and Apple sign-in, then retry.") { runtime in
+            var plan = state
+            try plan.enroll(app.bundleID)
             let profile = try Self.runningProfile()
             let udid = try await connect(runtime, peer: peer, port: port, profile: profile)
             try await install(app, runtime: runtime, udid: udid, signer: AppIdentity(profile: profile))
         }
     }
 
-    func refreshAll(peer: String, port: String) async {
-        await run("Connecting to this iPhone…", fallback: "Refresh All stopped. Retry after resolving the reported issue.") { runtime in
+    func refresh(peer: String, port: String, signerOnly: Bool) async {
+        await run("Connecting to this iPhone…", fallback: "Refresh stopped. Check Apple sign-in and the tunnel, then retry.") { runtime in
             let profile = try Self.runningProfile()
             let signer = try AppIdentity(profile: profile)
             let udid = try await connect(runtime, peer: peer, port: port, profile: profile)
-            for app in installedApps {
-                try await install(app, runtime: runtime, udid: udid, signer: signer)
+            if !signerOnly {
+                for app in installedApps {
+                    do {
+                        try await install(app, runtime: runtime, udid: udid, signer: signer, requireInstalled: true)
+                    } catch {
+                        let detail = Self.display(error, fallback: "Installation was not confirmed. Check the tunnel and retry.")
+                        throw ProofIssue.message("\(app.name) stopped the queue. \(detail) You can still tap Refresh Signer separately.")
+                    }
+                }
             }
             try await performInstall(
                 runtime, build: Self.runningBuildNumber(), bundleID: signer.bundleID,
@@ -137,7 +183,7 @@ final class ProofController: ObservableObject {
         }
     }
 
-    private func install(_ app: ImportedApp, runtime: Runtime, udid: String, signer: AppIdentity) async throws {
+    private func install(_ app: ImportedApp, runtime: Runtime, udid: String, signer: AppIdentity, requireInstalled: Bool = false) async throws {
         let receipt = state.receipt(for: app.bundleID)
         let pending = state.pendingInstall(for: app.bundleID)
         let pinned = receipt?.identity ?? pending?.identity
@@ -159,6 +205,14 @@ final class ProofController: ObservableObject {
             targetID = installed?.bundleID ?? app.bundleID
             if let installed, installed.applicationID?.isEmpty != false {
                 throw ProofIssue.message("iOS did not report the signing identity for \(app.name). Keep the installed copy and use its original signing tool for updates.")
+            }
+        }
+        if requireInstalled && installed == nil {
+            throw ProofIssue.message("iOS couldn't find this app. Stop Managing it if removed, or refresh it individually to reinstall.")
+        }
+        for otherID in state.managedIDs ?? [] where otherID != app.bundleID {
+            if state.receipt(for: otherID)?.identity.bundleID.lowercased() == targetID.lowercased() {
+                throw ProofIssue.message("Another managed IPA already targets this installed app. Use its original source bundle ID.")
             }
         }
         guard targetID == app.bundleID || targetID == app.bundleID + "." + signer.teamID,
@@ -200,7 +254,9 @@ final class ProofController: ObservableObject {
 
         let app: URL
         if let sourceBundleID {
-            let info = try files.inspectIPA(at: files.ipaURL(for: sourceBundleID), extractTo: stage)
+            let info = try await Task.detached(priority: .userInitiated) {
+                try files.inspectIPA(at: files.ipaURL(for: sourceBundleID), extractTo: stage)
+            }.value
             guard info.build == build, info.bundleID == sourceBundleID else {
                 throw ProofIssue.message("The selected IPA changed. Import the intended build again.")
             }
@@ -217,7 +273,10 @@ final class ProofController: ObservableObject {
             }
         } else {
             app = stage.appendingPathComponent("PersonalSigner.app", isDirectory: true)
-            try FileManager.default.copyItem(at: Bundle.main.bundleURL, to: app)
+            let source = Bundle.main.bundleURL
+            try await Task.detached(priority: .userInitiated) {
+                try files.stageSigner(from: source, at: app)
+            }.value
         }
 
         let stamp = UUID()
@@ -228,6 +287,10 @@ final class ProofController: ObservableObject {
             bootstrapIdentity: signerIdentity, existingIdentity: expectedIdentity,
             installedApplicationID: installed?.applicationID
         )
+        if isSigner, let ownExpiration, profile.expirationDate <= ownExpiration {
+            status = "Apple returned no later expiry for Personal Signer. The running copy is unchanged. Retry before it expires."
+            return
+        }
         let pending = PendingInstall(
             stamp: stamp, isSigner: isSigner, identity: try AppIdentity(profile: profile),
             build: build, profileID: profile.uuid, expiresAt: profile.expirationDate,
@@ -252,6 +315,7 @@ final class ProofController: ObservableObject {
             status = "iOS reported completion. Reopen Personal Signer to verify the running copy."
             return
         }
+        try next.enroll(sourceBundleID)
         next.record(pending.receipt(), for: sourceBundleID)
         next.setPending(nil, for: sourceBundleID)
         try saveState(next, files: files)
@@ -379,7 +443,12 @@ final class ProofController: ObservableObject {
         guard let runtime, !busy, !waitingForRelaunch else { return }
         busy = true
         status = heading
-        defer { busy = false }
+        let oldTimer = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer {
+            UIApplication.shared.isIdleTimerDisabled = oldTimer
+            busy = false
+        }
         do {
             try await operation(runtime)
         } catch {
@@ -407,6 +476,9 @@ final class ProofController: ObservableObject {
 
     private static func display(_ error: Error, fallback: String) -> String {
         if let issue = error as? ProofIssue { return issue.localizedDescription }
+        if let issue = error as? CocoaError, issue.code == .fileWriteOutOfSpace {
+            return "The iPhone ran out of storage. Free space for staging and installing the app, then retry."
+        }
         if let issue = error as? DeveloperPortalError {
             switch issue {
             case .incorrectCredentials, .appSpecificPasswordRequired, .authenticationHandshakeFailed:

@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 
 EXPECTED = {
-    "PersonalSigner-proof-unsigned.ipa": ("PersonalSigner", "dev.kellen.personalsigner.proof", "6"),
+    "PersonalSigner-proof-unsigned.ipa": ("PersonalSigner", "dev.kellen.personalsigner.proof", "7"),
     "StorageProbe-build-1-unsigned.ipa": ("StorageProbe", "dev.kellen.personalsigner.storageprobe", "1"),
     "StorageProbe-build-2-unsigned.ipa": ("StorageProbe", "dev.kellen.personalsigner.storageprobe", "2"),
 }
@@ -62,6 +62,10 @@ def verify_archive(path, product, bundle_id, build):
         require(info.get("CFBundleVersion") == build, "unexpected build number")
         require(info.get("CFBundleExecutable") == product, "unexpected executable name")
         require(info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"], "expected iPhoneOS platform metadata")
+        if product == "PersonalSigner":
+            icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
+            require(icon.get("CFBundleIconName") == "AppIcon" and app + "Assets.car" in paths, "missing app icon")
+            require(app + "ZIPFoundation-LICENSE.txt" in paths, "missing ZIPFoundation license")
         with archive.open(app + product) as executable:
             verify_executable(executable)
 

@@ -24,11 +24,43 @@ private struct SignerView: View {
     @State private var showImporter = false
     @State private var showDiscovery = false
     @State private var showAccount = false
+    @State private var removing: ImportedApp?
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Status") {
+                Section {
+                    HStack {
+                        Label("Refresh plan", systemImage: "square.stack.3d.up.fill")
+                            .font(.headline)
+                        Spacer()
+                        Text("\(proof.installedApps.count + 1) of 3").monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(0..<ProofState.capacity, id: \.self) { index in
+                        if index < proof.installedApps.count {
+                            Label(proof.installedApps[index].name, systemImage: "\(index + 1).circle.fill")
+                        } else {
+                            Button { importFile(.ipa) } label: {
+                                Label("Import IPA for app \(index + 1)", systemImage: "plus.circle")
+                            }
+                        }
+                    }
+                    Label("Personal Signer · last", systemImage: "checkmark.seal.fill")
+                    Button {
+                        Task { await proof.refresh(peer: peer, port: port, signerOnly: false) }
+                    } label: {
+                        Label("Refresh All", systemImage: "arrow.triangle.2.circlepath")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canInstall)
+                } footer: {
+                    Text("Two apps plus the signer. Other free-development apps on the phone also count toward the three-app limit. Keep LocalDevVPN connected and reopen the signer after it updates.")
+                }
+                .disabled(disabled)
+
+                Section("Personal Signer") {
                     if proof.busy { ProgressView() }
                     Text(proof.status)
                         .accessibilityIdentifier("proof-status")
@@ -44,10 +76,30 @@ private struct SignerView: View {
                     if let verified = proof.state.signer {
                         LabeledContent("Signer confirmed") { Text(verified.confirmedAt, format: .dateTime) }
                     }
+                    Button {
+                        Task { await proof.refresh(peer: peer, port: port, signerOnly: true) }
+                    } label: {
+                        Label("Refresh Signer", systemImage: "arrow.clockwise.circle")
+                    }
+                    .disabled(disabled || !canInstall)
                 }
 
                 if let request = proof.verification {
                     verificationSection(request)
+                }
+
+                ForEach(proof.installedApps) { app in
+                    appSection(app)
+                }
+                Section("Saved IPAs") {
+                    Button("Import IPA") { importFile(.ipa) }
+                    Button("Enable Expiration Reminders") {
+                        Task { await proof.enableReminders() }
+                    }
+                }
+                .disabled(disabled)
+                ForEach(proof.apps.filter { !proof.isManaged($0) }) { app in
+                    appSection(app)
                 }
 
                 Section("Device connection") {
@@ -79,26 +131,17 @@ private struct SignerView: View {
                 }
                 .disabled(disabled)
 
-                Section("Apps") {
-                    Button("Import IPA") { importFile(.ipa) }
-                    Button("Refresh All") {
-                        Task { await proof.refreshAll(peer: peer, port: port) }
-                    }
-                    .disabled(!canInstall)
-                    Button("Enable Expiration Reminders") {
-                        Task { await proof.enableReminders() }
-                    }
-                }
-                .disabled(disabled)
-
-                ForEach(proof.apps) { app in
-                    appSection(app)
-                }
             }
             .navigationTitle("Personal Signer")
             .task {
-                proof.start()
+                await proof.start()
                 await proof.updateReminders()
+            }
+            .alert(item: $removing) { app in
+                Alert(title: Text("Remove saved IPA for \(app.name)?"),
+                      message: Text("This removes the local archive only. Import it again to resume refreshes. Your installed app and its data stay on the phone."),
+                      primaryButton: .destructive(Text("Remove IPA")) { proof.removeArchive(app) },
+                      secondaryButton: .cancel())
             }
             .sheet(isPresented: $showDiscovery) { discoverySheet }
             .sheet(isPresented: $showAccount, onDismiss: { password = "" }) { accountSheet }
@@ -125,6 +168,7 @@ private struct SignerView: View {
     private func appSection(_ app: ImportedApp) -> some View {
         let receipt = proof.state.receipt(for: app.bundleID)
         let pending = proof.state.pendingInstall(for: app.bundleID)
+        let managed = proof.isManaged(app)
         return Section(app.name) {
             Text(app.bundleID).font(.footnote).foregroundStyle(.secondary)
             if let receipt, receipt.identity.bundleID != app.bundleID {
@@ -132,17 +176,29 @@ private struct SignerView: View {
             }
             LabeledContent("Imported build", value: app.build.description)
             if let receipt {
-                LabeledContent("Installed build", value: receipt.build.description)
+                LabeledContent("Last confirmed build", value: receipt.build.description)
                 LabeledContent("Expires") { Text(receipt.expiresAt, format: .dateTime) }
                 LabeledContent("Last confirmed") { Text(receipt.confirmedAt, format: .dateTime) }
-                LabeledContent("Status", value: pending != nil ? "Retry needed" : (receipt.expiresAt > Date() ? "Installed" : "Expired"))
+                LabeledContent("Status", value: pending != nil ? "Retry needed" : (!managed ? "Paused" : (receipt.expiresAt > Date() ? "Managed" : "Expired")))
             } else {
                 LabeledContent("Status", value: pending == nil ? "Ready to sign" : "Retry needed")
             }
-            Button(receipt == nil ? "Sign and Install" : "Refresh") {
-                Task { await proof.install(app, peer: peer, port: port) }
+            if managed || proof.installedApps.count < ProofState.capacity {
+                Button(managed ? "Refresh" : (receipt == nil ? "Sign and Install" : "Install and Resume")) {
+                    Task { await proof.install(app, peer: peer, port: port) }
+                }
+                .disabled(!canInstall)
+            } else {
+                Text("Both app slots are assigned. Stop managing one to switch apps.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
-            .disabled(!canInstall)
+            if managed {
+                Button("Stop Managing") { proof.stopManaging(app) }
+                Text("Keeps the app and its data. This only removes it from Refresh All and reminders.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Button("Remove Saved IPA", role: .destructive) { removing = app }
+            }
         }
         .disabled(disabled)
     }

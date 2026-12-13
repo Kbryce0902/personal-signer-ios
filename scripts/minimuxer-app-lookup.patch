@@ -43,10 +43,22 @@ index 0a581fb..77deecd 100644
 +    }
 +}
 diff --git a/DeviceGateway/idevice/IdeviceGateway.swift b/DeviceGateway/idevice/IdeviceGateway.swift
-index e9310d0..fb59601 100644
+index e9310d0..236a315 100644
 --- a/DeviceGateway/idevice/IdeviceGateway.swift
 +++ b/DeviceGateway/idevice/IdeviceGateway.swift
-@@ -972,6 +972,56 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+@@ -925,8 +925,9 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+                         }
+                     }
+ 
+-                    let fileData = try Data(contentsOf: fileURL, options: .alwaysMapped)
+-                    if !fileData.isEmpty {
++                    let input = try FileHandle(forReadingFrom: fileURL)
++                    defer { try? input.close() }
++                    while let fileData = try input.read(upToCount: 1024 * 1024), !fileData.isEmpty {
+                         try fileData.withUnsafeBytes { (buf: UnsafeRawBufferPointer) in
+                             if let baseAddress = buf.baseAddress?.assumingMemoryBound(to: UInt8.self) {
+                                 let writeErr = afc_file_write(fileHandle, baseAddress, fileData.count)
+@@ -972,6 +973,56 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
          }
      }
  

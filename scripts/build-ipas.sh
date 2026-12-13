@@ -15,6 +15,7 @@ xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
 test -s "$resolved_path"
 bash "$repo_dir/scripts/fetch-build-dependencies.sh"
+bash "$repo_dir/scripts/test-signer.sh"
 mkdir -p "$build_dir/ipas"
 
 build_ipa() {
@@ -44,7 +45,7 @@ build_ipa() {
   )
 }
 
-build_ipa PersonalSigner 6 PersonalSigner-proof-unsigned.ipa
+build_ipa PersonalSigner 7 PersonalSigner-proof-unsigned.ipa
 build_ipa StorageProbe 1 StorageProbe-build-1-unsigned.ipa
 build_ipa StorageProbe 2 StorageProbe-build-2-unsigned.ipa
 

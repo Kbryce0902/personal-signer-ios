@@ -72,3 +72,12 @@ printf '%s  %s\n' "$apple_auth_checksum" "$apple_auth_archive" | shasum -a 256 -
 if [[ ! -d "$apple_auth_dir/Artifacts/apple_auth.xcframework/ios-arm64/apple_auth.framework" ]]; then
   python3 "$repo_dir/scripts/prepare-apple-auth-framework.py" "$apple_auth_dir/Artifacts/apple_auth.xcframework"
 fi
+
+zip_dir="$dependencies_dir/ZIPFoundation"
+zip_commit=e7048f0569f0ba37df26f8357f560b9d25e9a284
+fetch_checkout "$zip_dir" https://github.com/weichsel/ZIPFoundation.git "$zip_commit"
+if [[ "$(git -C "$zip_dir" rev-parse HEAD)" != "$zip_commit" ]] ||
+   [[ -n "$(git -C "$zip_dir" status --porcelain)" ]]; then
+  echo "Unexpected ZIPFoundation checkout. Use a clean pinned dependency." >&2
+  exit 1
+fi

@@ -1,6 +1,9 @@
 import Foundation
 import Security
+import ZIPFoundation
+#if !SIGNER_TEST
 import SideSign
+#endif
 
 enum ProofIssue: LocalizedError {
     case message(String)
@@ -17,6 +20,7 @@ struct AppIdentity: Codable, Equatable {
     let teamID: String
     let applicationID: String
 
+    #if !SIGNER_TEST
     init(profile: ProvisioningProfile) throws {
         guard let applicationID = profile.entitlements["application-identifier"] as? String,
               !applicationID.contains("*"),
@@ -28,6 +32,7 @@ struct AppIdentity: Codable, Equatable {
         self.teamID = profile.teamIdentifier
         self.applicationID = applicationID
     }
+    #endif
 }
 
 struct AppBuildNumber: Codable, Comparable, CustomStringConvertible {
@@ -112,6 +117,32 @@ struct PendingInstall: Codable, Equatable {
 
 struct ProofState: Codable {
     var deviceUDID: String?
+    static let capacity = 2
+    // Nil is the build 5/6 format. An empty array explicitly opts out of every app.
+    var managedIDs: [String]?
+
+    func selected(from apps: [ImportedApp]) -> [String] {
+        let known = Set(apps.map(\.bundleID))
+        let legacy = apps.compactMap { app -> String? in
+            receipt(for: app.bundleID) == nil ? nil : app.bundleID
+        }.sorted { left, right in
+            if left == ImportedApp.probeBundleID { return false }
+            if right == ImportedApp.probeBundleID { return true }
+            return (receipt(for: left)?.confirmedAt ?? .distantPast) > (receipt(for: right)?.confirmedAt ?? .distantPast)
+        }
+        return Array((managedIDs ?? legacy).filter { known.contains($0) }.prefix(Self.capacity))
+    }
+
+    mutating func enroll(_ id: String) throws {
+        var ids = managedIDs ?? []
+        if ids.contains(id) { return }
+        guard ids.count < Self.capacity else {
+            throw ProofIssue.message("Both app slots are managed. Stop managing an old app first. iOS counts all installed free-development apps, including Storage Probe.")
+        }
+        ids.append(id)
+        managedIDs = ids
+    }
+
     var probe: InstallReceipt?
     var apps: [String: InstallReceipt]?
 
@@ -150,9 +181,11 @@ struct ProofState: Codable {
 struct ProofFiles {
     static let profileName = "embedded.mobileprovision"
     static let stampName = "PersonalSignerInstallStamp.txt"
-    static let maxIPABytes = 256 * 1024 * 1024
 
     let root: URL
+    #if SIGNER_TEST
+    init(testRoot: URL) { self.root = testRoot }
+    #endif
 
     init() throws {
         let base = try FileManager.default.url(
@@ -252,11 +285,11 @@ struct ProofFiles {
         let stage = try newStagingDirectory()
         defer { try? FileManager.default.removeItem(at: stage) }
         let candidate = stage.appendingPathComponent("import.ipa")
-        try Self.copyIPA(from: url, to: candidate)
+        try copyIPA(from: url, to: candidate)
         let app = try inspectIPA(at: candidate)
         guard app.bundleID.caseInsensitiveCompare(signerBundleID) != .orderedSame,
               app.bundleID.caseInsensitiveCompare("dev.kellen.personalsigner.proof") != .orderedSame else {
-            throw ProofIssue.message("Use Refresh All to refresh Personal Signer itself.")
+            throw ProofIssue.message("Tap Refresh Signer to renew Personal Signer directly.")
         }
         try Self.makeDirectory(importsDirectory)
         let fm = FileManager.default
@@ -269,14 +302,15 @@ struct ProofFiles {
         return app
     }
 
-    private static func copyIPA(from source: URL, to destination: URL) throws {
+    private func copyIPA(from source: URL, to destination: URL) throws {
         let accessed = source.startAccessingSecurityScopedResource()
         defer { if accessed { source.stopAccessingSecurityScopedResource() } }
         let values = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-        guard values.isRegularFile == true, let size = values.fileSize, (1...maxIPABytes).contains(size) else {
-            throw ProofIssue.message("Choose a local IPA up to 256 MB. Download it in Files first if needed.")
+        guard values.isRegularFile == true, let size = values.fileSize, size > 0 else {
+            throw ProofIssue.message("Download the IPA in Files first and choose a nonempty local file.")
         }
-        try write(Data(), to: destination)
+        try requireSpace(UInt64(size))
+        try Self.write(Data(), to: destination)
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
         let output = try FileHandle(forWritingTo: destination)
@@ -284,34 +318,61 @@ struct ProofFiles {
         var total = 0
         while let block = try input.read(upToCount: 1024 * 1024), !block.isEmpty {
             total += block.count
-            guard total <= maxIPABytes else { throw ProofIssue.message("The IPA exceeds 256 MB.") }
+            guard total <= size else { throw ProofIssue.message("The IPA changed during import. Retry.") }
             try output.write(contentsOf: block)
         }
         guard total == size else { throw ProofIssue.message("The IPA changed while being copied. Import it again.") }
         try output.synchronize()
     }
 
-    func inspectIPA(at ipa: URL, extractTo destination: URL? = nil) throws -> ImportedApp {
-        let reader = try SideSign.Archive.Reader.open(at: ipa)
-        let entries = try reader.entries()
-        guard !entries.isEmpty, entries.count <= 16_384 else {
-            throw ProofIssue.message("The IPA has an unsupported number of entries.")
+    // Budget for the working copy and AFC staging on this same iPhone.
+    // iOS can still need additional space for installing the replacement.
+    private func requireSpace(_ bytes: UInt64, copies: UInt64 = 1) throws {
+        let remaining = try root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage
+        let reserve: UInt64 = 128 * 1024 * 1024
+        guard let remaining, remaining > 0 else {
+            throw ProofIssue.message("Couldn't check iPhone storage. Unlock the device and retry.")
         }
+        let available = UInt64(remaining)
+        guard available > reserve, bytes <= (available - reserve) / copies else {
+            let formatted = ByteCountFormatter.string(fromByteCount: remaining, countStyle: .file)
+            throw ProofIssue.message("Only \(formatted) available. Free space for the IPA, unpacked app and installation copy, then retry.")
+        }
+    }
 
+    private static func stream(_ entry: ZIPFoundation.Entry, in archive: ZIPFoundation.Archive,
+                               consume: (Data) throws -> Void) throws {
+        var remaining = entry.uncompressedSize
+        let crc = try archive.extract(entry, bufferSize: 256 * 1024) { block in
+            guard UInt64(block.count) <= remaining else {
+                throw ProofIssue.message("An IPA file expanded beyond its declared size.")
+            }
+            remaining -= UInt64(block.count)
+            try consume(block)
+        }
+        guard remaining == 0, crc == entry.checksum else {
+            throw ProofIssue.message("An IPA file failed its size or checksum check. Download the original again.")
+        }
+    }
+
+    func inspectIPA(at ipa: URL, extractTo destination: URL? = nil) throws -> ImportedApp {
+        let reader = try ZIPFoundation.Archive(url: ipa, accessMode: .read)
         var appRoot: String?
         var names = Set<String>()
-        var total: Int64 = 0
-        for entry in entries {
+        var total: UInt64 = 0
+        var info: ZIPFoundation.Entry?
+        var pathBytes = 0
+        let archiveSize = UInt64(try ipa.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+        for entry in reader {
             let name = try Self.safeName(entry)
+            pathBytes += name.utf8.count
+            guard names.count < 200_000, pathBytes <= 32 * 1024 * 1024,
+                  entry.compressedSize <= archiveSize, entry.uncompressedSize <= Int64.max else {
+                throw ProofIssue.message("The IPA has invalid sizes or too many file paths.")
+            }
             guard names.insert(name.lowercased()).inserted else {
                 throw ProofIssue.message("The IPA contains duplicate paths.")
-            }
-            guard entry.uncompressedSize >= 0, entry.uncompressedSize <= 192 * 1024 * 1024 else {
-                throw ProofIssue.message("The IPA contains an oversized entry.")
-            }
-            total += entry.uncompressedSize
-            guard total <= 768 * 1024 * 1024 else {
-                throw ProofIssue.message("The unpacked IPA exceeds 768 MB.")
             }
             let parts = name.split(separator: "/")
             if let root = parts.first, ["SwiftSupport", "Symbols", "iTunesMetadata.plist", "iTunesArtwork", "iTunesArtwork@2x"].contains(root) {
@@ -320,54 +381,68 @@ struct ProofFiles {
             guard parts.first == "Payload" else {
                 throw ProofIssue.message("Use an IPA with a single app under Payload.")
             }
-            if parts.count == 1 && entry.isDirectory { continue }
+            if parts.count == 1 && entry.type == .directory { continue }
             guard parts.count >= 2, parts[1].hasSuffix(".app"),
                   !parts.dropFirst(2).contains(where: {
                       $0.lowercased().hasSuffix(".appex") || $0.lowercased().hasSuffix(".app")
                   }) else {
-                throw ProofIssue.message("This build supports one app bundle. Export it without app extensions or nested apps.")
+                throw ProofIssue.message("Export each app as a separate IPA without extensions or nested apps. You can manage two separate IPAs.")
             }
             let root = parts.prefix(2).joined(separator: "/")
             guard appRoot == nil || appRoot == root else {
-                throw ProofIssue.message("The IPA contains multiple app bundles.")
+                throw ProofIssue.message("Export each app as a separate IPA, then import both.")
             }
             appRoot = root
+            guard entry.uncompressedSize <= UInt64(Int64.max) - total else {
+                throw ProofIssue.message("The unpacked size is invalid.")
+            }
+            total += entry.uncompressedSize
+            if name == root + "/Info.plist" { info = entry }
         }
-
-        guard let appRoot, names.contains((appRoot + "/Info.plist").lowercased()) else {
-            throw ProofIssue.message("The IPA is missing the app's Info.plist.")
+        guard let appRoot, let info, info.type == .file, info.uncompressedSize <= 4 * 1024 * 1024 else {
+            throw ProofIssue.message("The IPA is missing a valid app Info.plist.")
         }
-        var metadata: ImportedApp?
-        try reader.goToFirstFile()
-        repeat {
-            let entry = try reader.currentEntry()
+        var plist = Data()
+        try Self.stream(info, in: reader) { plist.append($0) }
+        let metadata = try Self.readAppInfo(plist)
+        guard let destination else { return metadata }
+        try requireSpace(total, copies: 2)
+        for entry in reader {
             let name = try Self.safeName(entry)
-            if name == appRoot + "/Info.plist" {
-                guard !entry.isDirectory, entry.uncompressedSize <= 256 * 1024 else {
-                    throw ProofIssue.message("The app's Info.plist is invalid.")
-                }
-                let plist = try reader.readCurrentFile()
-                metadata = try Self.readAppInfo(plist)
+            guard name == appRoot || name.hasPrefix(appRoot + "/") else { continue }
+            let target = destination.appendingPathComponent(name, isDirectory: entry.type == .directory)
+            if entry.type == .directory {
+                try Self.makeDirectory(target)
+                continue
             }
-            if let destination, name == appRoot || name.hasPrefix(appRoot + "/") {
-                let target = destination.appendingPathComponent(name, isDirectory: entry.isDirectory)
-                if entry.isDirectory {
-                    try Self.makeDirectory(target)
-                } else {
-                    try Self.makeDirectory(target.deletingLastPathComponent())
-                    try reader.extractCurrentFile(to: target)
-                    try FileManager.default.setAttributes(
-                        [.protectionKey: FileProtectionType.complete],
-                        ofItemAtPath: target.path
-                    )
-                }
-            }
-        } while reader.goToNextFile()
-
-        guard let metadata else {
-            throw ProofIssue.message("The IPA is missing the app's Info.plist.")
+            try Self.makeDirectory(target.deletingLastPathComponent())
+            try Data().write(to: target, options: [.withoutOverwriting, .completeFileProtection])
+            let handle = try FileHandle(forWritingTo: target)
+            defer { try? handle.close() }
+            try Self.stream(entry, in: reader) { try handle.write(contentsOf: $0) }
+            let permissions = (entry.fileAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
+            try FileManager.default.setAttributes(
+                [.posixPermissions: (permissions & 0o755) | 0o600], ofItemAtPath: target.path
+            )
         }
         return metadata
+    }
+
+    // The installed bundle can carry read-only modes. Only mutate the private staged copy.
+    func stageSigner(from bundle: URL, at app: URL) throws {
+        let fm = FileManager.default
+        try fm.copyItem(at: bundle, to: app)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: app.path)
+        guard let items = fm.enumerator(at: app, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey]) else {
+            throw ProofIssue.message("Couldn't prepare the installed signer. Retry after checking storage.")
+        }
+        for case let url as URL in items {
+            let flags = try url.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+            guard flags.isSymbolicLink != true else { throw ProofIssue.message("Unexpected link in the signer bundle.") }
+            let permissions = (try fm.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue ?? 0
+            let mode = flags.isDirectory == true ? 0o700 : (permissions & 0o755) | 0o600
+            try fm.setAttributes([.posixPermissions: mode, .protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+        }
     }
 
     func setBundleID(_ bundleID: String, for app: URL) throws {
@@ -381,14 +456,13 @@ struct ProofFiles {
         try Self.write(data, to: url)
     }
 
-    private static func safeName(_ entry: SideSign.Archive.Entry) throws -> String {
-        let raw = entry.filename
+    private static func safeName(_ entry: ZIPFoundation.Entry) throws -> String {
+        let raw = entry.path
         let name = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
         let components = name.split(separator: "/", omittingEmptySubsequences: false)
-        let fileType = (entry.externalAttributes >> 16) & 0o170000
         guard !name.isEmpty, !name.contains("\\"), !name.contains("\0"),
               components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
-              fileType == 0 || fileType == 0o040000 || fileType == 0o100000 else {
+              entry.type != .symlink, name.utf8.count <= 1024 else {
             throw ProofIssue.message("The archive contains an unsafe path or file type.")
         }
         return name
