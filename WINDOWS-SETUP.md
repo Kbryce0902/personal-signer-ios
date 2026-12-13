@@ -18,11 +18,18 @@ For a USB bootstrap with local authentication metadata, [Sideloadly has a Local 
 3. Import Storage Probe build 1. Unplug the iPhone and turn the PC off before tapping **Sign and Install** in the Storage Probe row. Keep the phone unlocked on Wi-Fi with LocalDevVPN connected.
 4. After the Probe confirms data survives an in-place update, import an unsigned IPA from your project with **Import IPA**. If Apple reports its development certificate limit, use **Import My Development Certificate** with your own valid PKCS#12 export for the same Personal Team. Keep any existing certificate active if other apps still depend on it.
 
-## Build 8 update and on-device renewal
+## Build 9 update and on-device renewal
 
-Install `PersonalSigner-build-8-unsigned.ipa` over the existing signer using iLoader and the same account and bundle settings. It is the release copy of `PersonalSigner-proof-unsigned.ipa`. Keep the signer installed during this step. Confirm the build number, expiration and pairing after launch. Tap **Check Installed Apps**. If a previously installed app is missing from the plan, find its saved IPA or reimport it and choose **Link Installed App**. Tap **Refresh** for that app and check its expiration and launch. Use **Sign and Install** for a new app. A phone with two other free-development apps already installed has no spare slot. **Stop Managing** excludes an app from the plan and leaves its installed copy untouched.
+Install `PersonalSigner-build-9-unsigned.ipa` over the existing signer using iLoader and the same account and bundle settings. It is the release copy of `PersonalSigner-proof-unsigned.ipa`. Keep the signer installed during this step. Confirm the build number, expiration and pairing after launch. Tap **Check Installed Apps**. If a previously installed app is missing from the plan, find its saved IPA or reimport it and choose **Link Installed App**. Tap **Refresh** for that app and check its expiration and launch. Use **Sign and Install** for a new app. A phone with two other free-development apps already installed has no spare slot. **Stop Managing** excludes an app from the plan and leaves its installed copy untouched.
 
 Before the signer expires, connect LocalDevVPN on Wi-Fi and tap **Refresh Signer** or **Refresh All**. The signer goes last. Reopen it and check the later expiration and relaunch confirmation. If an app blocks the queue, use **Refresh Signer** independently. If the session is stale, use **Sign In Again** with the original account.
+
+## If you can import IPAs but cannot sign
+
+1. In build 8, check **Device connection**. **Import Pairing Record** means the current installation has no detected pairing record. **Replace Pairing Record** means a file is already present. In build 9, use **Finish setup** or the action on the saved app.
+2. If missing, import the private Remote Pairing file exported for this phone. If needed, use the USB export steps above. Keep the file private. The app never asks you to send it to anyone.
+3. Under **Apple Account**, use **Sign In** if needed. **Check Apple Setup** only tests authentication support. Signing in is a separate step.
+4. Connect LocalDevVPN on Wi-Fi and run **Check Connection**. For an app already on the phone, choose **Link Installed App**, then **Refresh**. For a new app, use **Sign and Install**. Leave existing apps installed.
 
 ## USB recovery after expiration
 

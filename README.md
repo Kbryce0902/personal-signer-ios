@@ -1,6 +1,6 @@
 # Personal Signer
 
-Native SwiftUI iPhone signer using Apple Personal Team provisioning. Build 5 signed in on an iPhone 18 Pro Max on iOS 27.2.1. The user reported that Storage Probe installed and refreshed with its saved value intact. Build 8 can link two existing apps to the refresh plan without installing either of them again. The signer refreshes last or on its own. See [HANDOFF.md](HANDOFF.md) for hardware coverage.
+Native SwiftUI iPhone signer using Apple Personal Team provisioning. Build 5 signed in on an iPhone 18 Pro Max on iOS 27.2.1. The user reported that Storage Probe installed and refreshed with its saved value intact. Build 9 guides pairing and sign-in beside each saved IPA and can link two existing apps to the refresh plan without installing either of them again. The signer refreshes last or on its own. See [HANDOFF.md](HANDOFF.md) for hardware coverage.
 
 The signer uses Apple Personal Team provisioning and an iPhone-approved Remote Pairing record. The App Store build of LocalDevVPN supplies the local tunnel. Embedding a Packet Tunnel Provider requires the `com.apple.developer.networking.networkextension` entitlement with the `packet-tunnel-provider` value. The free-signed signer relies on the companion for that capability. Apple sign-in generates authentication metadata locally with AppleAuth. Build 5 and later include that provider and keep its device state in the iOS Keychain. The app has no remote signing or anisette endpoint. [Apple Network Extensions entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.networkextension) · [LocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044) · [AnisetteKit](https://github.com/mahee96/AnisetteKit/tree/db8b41022697b6c19be8a5f01a1ce834145a2a26)
 
@@ -12,7 +12,7 @@ Use a Mac with Xcode 27.2, the iPhoneOS SDK, Git and Python 3. The build script 
 bash scripts/build-ipas.sh
 ```
 
-Use a fresh clone for build 8, or move the old `.build-dependencies/minimuxer` checkout aside so the updated patch applies. The script runs the macOS archive and selection tests, builds arm64 device bundles with signing turned off, verifies the iPhoneOS Mach-O executables and bundle metadata, and writes these files under `build/ipas`. The **Build unsigned iOS IPAs** GitHub Actions workflow runs the same script on the `xcode-27` runner and supplies the files as an artifact.
+Use a fresh clone for build 9, or move the old `.build-dependencies/minimuxer` checkout aside so the updated patch applies. The script runs the macOS archive and selection tests, builds arm64 device bundles with signing turned off, verifies the iPhoneOS Mach-O executables and bundle metadata, and writes these files under `build/ipas`. The **Build unsigned iOS IPAs** GitHub Actions workflow runs the same script on the `xcode-27` runner and supplies the files as an artifact.
 
 | File | Purpose |
 | --- | --- |
@@ -28,6 +28,8 @@ Follow [WINDOWS-SETUP.md](WINDOWS-SETUP.md) for first install, pairing and recov
 Apple Personal Teams support three active development apps per device and seven-day profiles. The signer and Storage Probe use one slot each. Use the actual Apple profile expiry shown in the app. An install can return the same expiry when Apple reuses a profile. [Apple Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account/)
 
 ## Import and refresh your apps
+
+An IPA can be imported before signing setup is complete. **Finish setup** and the action under each saved IPA tell you what is missing. A pairing record enables linking. A pairing record and Apple sign-in enable signing. Both operations check the connection when you use them. See [setup recovery](WINDOWS-SETUP.md#if-you-can-import-ipas-but-cannot-sign).
 
 1. Update over the current signer with the same iLoader account and bundle settings. Connect LocalDevVPN, unlock the phone and check the pairing and sign-in.
 2. For an app already on the phone, choose **Check Installed Apps**. Under **Saved IPAs**, import the matching IPA if needed. Choose **Link Installed App**. This verifies the target before adding it to the plan and leaves the current installation and expiry alone. For a new app, use **Sign and Install**. Use separate, single-app IPAs without extensions or nested apps. Bundled frameworks are supported.
