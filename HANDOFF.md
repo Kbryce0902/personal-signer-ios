@@ -31,3 +31,16 @@ On the target phone, verify personal signing, camera permission and denial, came
 - Tests/Storage.swift passed reload, edits, deletion, favorite and vote persistence, cleanup of dependent records, and protection of a corrupt catalog.
 - The icon renderer moved from a three-channel drawing surface to an opaque 32-bit bitmap. Custom SwiftUI colors now use explicit Color references for ShapeStyle inference.
 - The release target compiled on Xcode 26.6. The initial packaging check put the executable after the architecture list in lipo. Its corrected command passes the file before -verify_arch arm64.
+
+## Device package
+
+Device commit 2d0e8fcc5f675266358550594ca4fa2a62701d68 built with Xcode 26.6 and the iOS 26.5 SDK. Identifier com.fashioneye.wardrobe. Build/verify.py checked the downloaded archive, executable mode, arm64 Mach-O iOS load command, absence of a code signature or provisioning profile, icon and camera usage text. SHA-256 matches the Mac runner.
+
+- FashionEye-1.0.0-unsigned.ipa, 1,081,265 bytes
+- SHA-256 340061ab3b4a34ffb26d9ec48142dbd8e172fdb87e5582f492043d5c88a83404
+- Device build https://github.com/Kbryce0902/personal-signer-ios/actions/runs/49051282849
+- Public source branch https://github.com/Kbryce0902/personal-signer-ios/tree/fashioneye
+
+## Simulator validation
+
+The first iPhone 17 Pro Max simulator pass on iOS 26.4.1 showed the populated closet, ranked generator and dark-mode favorites with synthetic SF Symbols. The five-second cold launch capture showed a white screen. The simulator harness now allows more time for first paint and includes a synthetic T-shirt import to exercise the review screen. The harness injects its test hooks in a separate temporary project and leaves the device source unchanged.
