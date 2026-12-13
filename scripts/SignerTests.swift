@@ -47,5 +47,36 @@ enum SignerTests {
         precondition(reloaded.selected(from: saved) == [second.id])
         precondition(reloaded.receipt(for: app.id) != nil && reloaded.pendingInstall(for: second.id)?.stamp == stamp)
         print("PASS: legacy receipts, two slots, duplicate, overflow, pause, retry state and persistence")
+
+        let signer = AppIdentity(bundleID: "test.signer.TEST", teamID: "TEST", applicationID: "TEST.test.signer.TEST")
+        let original = AppIdentity(bundleID: app.id, teamID: "TEST", applicationID: "TEST." + app.id)
+        let suffixed = AppIdentity(bundleID: second.id + ".TEST", teamID: "TEST", applicationID: "TEST." + second.id + ".TEST")
+        var recovered = ProofState()
+        try recovered.link(app.id, identity: original, signer: signer)
+        let retry = PendingInstall(stamp: stamp, isSigner: false, identity: AppIdentity(
+            bundleID: second.id, teamID: "TEST", applicationID: "TEST." + second.id),
+            build: second.build, profileID: UUID(), expiresAt: Date(), previousExpiration: nil, sourceBundleID: second.id)
+        recovered.setPending(retry, for: second.id)
+        try recovered.link(second.id, identity: suffixed, signer: signer)
+        try recovered.link(second.id, identity: suffixed, signer: signer)
+        try files.save(recovered)
+        let paired = try files.readState()
+        precondition(paired.selected(from: saved) == [app.id, second.id])
+        precondition(paired.receipt(for: second.id) == nil && paired.pendingInstall(for: second.id) == retry)
+        precondition(paired.target(for: second.id) == suffixed && paired.target(for: app.id) == original)
+        do { try recovered.link(suffixed.bundleID, identity: suffixed, signer: signer); fatalError("Aliased target") } catch is ProofIssue {}
+        var empty = ProofState()
+        do { try empty.link(signer.bundleID, identity: signer, signer: signer); fatalError("Self") } catch is ProofIssue {}
+        let foreign = AppIdentity(bundleID: app.id, teamID: "OTHER", applicationID: "OTHER." + app.id)
+        do { try empty.link(app.id, identity: foreign, signer: signer); fatalError("Foreign identity") } catch is ProofIssue {}
+        precondition(empty.managedIDs == nil)
+        precondition(InstallFeedback.canRenew(installed: "1.2", requested: app.build, oldKeys: ["A"], newKeys: ["A","B"]))
+        precondition(!InstallFeedback.canRenew(installed: "1.1", requested: app.build, oldKeys: ["A"], newKeys: ["A"]))
+        precondition(!InstallFeedback.canRenew(installed: "1.2", requested: app.build, oldKeys: ["A"], newKeys: ["B"]))
+        precondition(!InstallFeedback.canRenew(installed: "1.2", requested: app.build, oldKeys: [], newKeys: ["A"]))
+        precondition(InstallFeedback.detail("maximum number of installed apps using a free developer profile").contains("app limit"))
+        precondition(InstallFeedback.detail("0xE8008029").contains("signature version"))
+        precondition(!InstallFeedback.detail("unexpected /private/tmp/app someone@example.com").contains("example.com"))
+        print("PASS: recovered second link, pending target, persistence, identity guards, renewal eligibility and installer errors")
     }
 }

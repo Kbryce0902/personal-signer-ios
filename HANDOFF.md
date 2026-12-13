@@ -120,3 +120,7 @@ The host test `bash scripts/test-signer.sh` passed two distinct IPA imports, 257
 Install over the old signer using iLoader with the same Apple Account and bundle ID options. Keep the old install. Check Apple sign-in, pairing and previous app records. Unplug the phone, power down the PC, reconnect Wi-Fi and LocalDevVPN, and record the old signer expiry. Use **Refresh Signer** while the profile is valid. Reopen, verify the confirmation and a later expiry. If Apple offers no extension, retry before expiry. The phone still needs USB recovery if the signer expires.
 
 Test two distinct app IDs including a real IPA over 256 MiB. Check both apps launch and keep their local values. Try **Refresh All** with both slots assigned, then confirm both receipts and the signer relaunch. Pause a deleted test app and verify it stays paused across launch. Check a tunnel interruption, a reboot, and USB recovery. The user’s general success report does not establish any of these build 7 results.
+
+## Build 8 • link installed apps and renew in place
+
+Build 7 only enrolled an IPA after a confirmed install. A phone could already have both apps installed while the plan showed only one. Its generic .installApp message discarded the iOS reason, so the historical failure cannot be attributed to a specific cause. Keep the existing installations. Test linking an existing second app, then refresh it and verify both apps launch with their data. Only the device can confirm this end to end.

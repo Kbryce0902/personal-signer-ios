@@ -23,6 +23,16 @@ final class ProofController: ObservableObject {
     @Published private(set) var ownExpiration: Date?
     @Published private(set) var verification: TwoFactorRequest?
     @Published private(set) var waitingForRelaunch = false
+    @Published private(set) var found: [String: InstalledApp] = [:]
+    @Published private(set) var checked = false
+    @Published private(set) var checkIncomplete = false
+
+    func installedName(_ id: String) -> String {
+        if id == Bundle.main.bundleIdentifier { return "Personal Signer" }
+        if id == ImportedApp.probeBundleID || id.hasPrefix(ImportedApp.probeBundleID + ".") { return "Storage Probe" }
+        let suffix = "." + ((try? Self.runningProfile().teamIdentifier) ?? "")
+        return apps.first { $0.id == id || $0.id + suffix == id || state.target(for: $0.id)?.bundleID == id }?.name ?? id
+    }
 
     private struct Runtime {
         let files: ProofFiles
@@ -125,6 +135,73 @@ final class ProofController: ObservableObject {
         state.managedIDs?.contains(app.bundleID) == true
     }
 
+    func checkInstalled(peer: String, port: String) async {
+        await run("Checking this iPhone…", fallback: "Couldn’t read the installed apps. Check the tunnel and retry.") { runtime in
+            checked = false
+            found = [:]
+            let profile = try Self.runningProfile()
+            _ = try await connect(runtime, peer: peer, port: port, profile: profile)
+            let profiles = try? await runtime.device.freeProfiles()
+            var ids = Set((profiles ?? []).map(\.bundleIdentifier))
+            checkIncomplete = !ids.contains(profile.bundleIdentifier)
+            ids.insert(profile.bundleIdentifier)
+            for id in Set(apps.map(\.id) + [ImportedApp.probeBundleID]) {
+                ids.insert(id)
+                let alternate = id + "." + profile.teamIdentifier
+                if ImportedApp.supportsBundleID(alternate) { ids.insert(alternate) }
+            }
+            var results = [String: InstalledApp]()
+            for id in ids.sorted() {
+                do {
+                    if let installed = try await runtime.device.installedApp(bundleID: id), installed.bundleID == id {
+                        results[id] = installed
+                    }
+                } catch { checkIncomplete = true }
+            }
+            guard results[profile.bundleIdentifier] != nil else {
+                throw ProofIssue.message("iOS didn’t return the running signer. Reconnect LocalDevVPN and check again.")
+            }
+            found = results
+            checked = true
+            status = "Found \(results.count) matching apps. Use Link Installed App under a saved IPA to add it without reinstalling."
+        }
+    }
+
+    // Look up both forms even after a failed attempt. A pending receipt is not evidence of an install.
+    private func locate(_ app: ImportedApp, device: PairedDevice, signer: AppIdentity) async throws -> InstalledApp? {
+        let alternateID = app.id + "." + signer.teamID
+        let original = try await device.installedApp(bundleID: app.id)
+        let suffixed = ImportedApp.supportsBundleID(alternateID)
+            ? try await device.installedApp(bundleID: alternateID) : nil
+        guard original == nil || suffixed == nil else {
+            throw ProofIssue.message("Two installed copies of \(app.name) match. Use the IPA with the exact installed bundle ID.")
+        }
+        return original ?? suffixed
+    }
+
+    func link(_ app: ImportedApp, peer: String, port: String) async {
+        await run("Finding \(app.name)…", fallback: "Couldn’t link the app. Check the tunnel and try again.") { runtime in
+            let profile = try Self.runningProfile()
+            let signer = try AppIdentity(profile: profile)
+            _ = try await connect(runtime, peer: peer, port: port, profile: profile)
+            guard let installed = try await locate(app, device: runtime.device, signer: signer) else {
+                throw ProofIssue.message("No installed copy of \(app.name) matched. Check its bundle ID or use Sign and Install.")
+            }
+            let prior = state.receipt(for: app.id)?.identity
+            let trusted = prior?.bundleID == installed.bundleID ? prior : nil
+            guard let applicationID = installed.applicationID ?? trusted?.applicationID,
+                  installed.teamID.map({ $0 == signer.teamID }) ?? true else {
+                throw ProofIssue.message("Couldn’t verify \(app.name)’s installed signing identity. Keep it installed and check the original account.")
+            }
+            let identity = AppIdentity(bundleID: installed.bundleID, teamID: signer.teamID, applicationID: applicationID)
+            var updated = state
+            try updated.link(app.id, identity: identity, signer: signer)
+            try saveState(updated, files: runtime.files)
+            found[installed.bundleID] = installed
+            status = "Linked \(app.name) without reinstalling. Its expiration hasn’t changed. Tap Refresh to renew it."
+        }
+    }
+
     func stopManaging(_ app: ImportedApp) {
         guard let runtime, !busy, !waitingForRelaunch else { return }
         do {
@@ -150,13 +227,13 @@ final class ProofController: ObservableObject {
         }
     }
 
-    func install(_ app: ImportedApp, peer: String, port: String) async {
+    func install(_ app: ImportedApp, peer: String, port: String, reinstall: Bool = false) async {
         await run("Connecting to this iPhone…", fallback: "The install was not confirmed. Check the local tunnel and Apple sign-in, then retry.") { runtime in
             var plan = state
             try plan.enroll(app.bundleID)
             let profile = try Self.runningProfile()
             let udid = try await connect(runtime, peer: peer, port: port, profile: profile)
-            try await install(app, runtime: runtime, udid: udid, signer: AppIdentity(profile: profile))
+            try await install(app, runtime: runtime, udid: udid, signer: AppIdentity(profile: profile), reinstall: reinstall)
         }
     }
 
@@ -183,42 +260,23 @@ final class ProofController: ObservableObject {
         }
     }
 
-    private func install(_ app: ImportedApp, runtime: Runtime, udid: String, signer: AppIdentity, requireInstalled: Bool = false) async throws {
+    private func install(_ app: ImportedApp, runtime: Runtime, udid: String, signer: AppIdentity, requireInstalled: Bool = false, reinstall: Bool = false) async throws {
         let receipt = state.receipt(for: app.bundleID)
         let pending = state.pendingInstall(for: app.bundleID)
-        let pinned = receipt?.identity ?? pending?.identity
+        let pinned = state.target(for: app.id)
         status = "Checking the installed identity for \(app.name)…"
-        let installed: InstalledApp?
-        let targetID: String
-        if let pinned {
-            targetID = pinned.bundleID
-            installed = try await runtime.device.installedApp(bundleID: targetID)
-        } else {
-            let alternateID = app.bundleID + "." + signer.teamID
-            let original = try await runtime.device.installedApp(bundleID: app.bundleID)
-            let suffixed = ImportedApp.supportsBundleID(alternateID)
-                ? try await runtime.device.installedApp(bundleID: alternateID) : nil
-            guard original == nil || suffixed == nil else {
-                throw ProofIssue.message("Two installed copies of \(app.name) match this IPA. Import the IPA with the exact installed bundle identifier.")
-            }
-            installed = original ?? suffixed
-            targetID = installed?.bundleID ?? app.bundleID
-            if let installed, installed.applicationID?.isEmpty != false {
-                throw ProofIssue.message("iOS did not report the signing identity for \(app.name). Keep the installed copy and use its original signing tool for updates.")
-            }
+        let installed = try await locate(app, device: runtime.device, signer: signer)
+        let targetID = installed?.bundleID ?? pinned?.bundleID ?? app.bundleID
+        if let pinned, targetID != pinned.bundleID {
+            throw ProofIssue.message("The installed copy of \(app.name) differs from the saved target. Check Installed Apps and link the original copy.")
+        }
+        if let installed, pinned == nil, installed.applicationID?.isEmpty != false {
+            throw ProofIssue.message("iOS did not report the signing identity for \(app.name). Keep the installed copy and use its original signing tool for updates.")
         }
         if requireInstalled && installed == nil {
             throw ProofIssue.message("iOS couldn't find this app. Stop Managing it if removed, or refresh it individually to reinstall.")
         }
-        for otherID in state.managedIDs ?? [] where otherID != app.bundleID {
-            if state.receipt(for: otherID)?.identity.bundleID.lowercased() == targetID.lowercased() {
-                throw ProofIssue.message("Another managed IPA already targets this installed app. Use its original source bundle ID.")
-            }
-        }
-        guard targetID == app.bundleID || targetID == app.bundleID + "." + signer.teamID,
-              targetID != signer.bundleID else {
-            throw ProofIssue.message("The installed bundle identifier differs from the expected identity for \(app.name).")
-        }
+        try state.checkTarget(targetID, for: app.id, signer: signer)
         if let installed {
             guard installed.bundleID == targetID,
                   installed.teamID.map({ $0 == signer.teamID }) ?? true,
@@ -237,14 +295,14 @@ final class ProofController: ObservableObject {
 
         try await performInstall(
             runtime, build: app.build, bundleID: targetID, name: app.name, udid: udid,
-            signerIdentity: signer, expectedIdentity: pinned, installed: installed, sourceBundleID: app.bundleID
+            signerIdentity: signer, expectedIdentity: pinned, installed: installed, sourceBundleID: app.bundleID, reinstall: reinstall
         )
     }
 
     private func performInstall(
         _ runtime: Runtime, build: AppBuildNumber, bundleID: String, name: String, udid: String,
         signerIdentity: AppIdentity, expectedIdentity: AppIdentity?, installed: InstalledApp?,
-        sourceBundleID: String?
+        sourceBundleID: String?, reinstall: Bool = false
     ) async throws {
         let isSigner = sourceBundleID == nil
         status = "Preparing \(name)…"
@@ -281,16 +339,53 @@ final class ProofController: ObservableObject {
 
         let stamp = UUID()
         try ProofFiles.write(Data(stamp.uuidString.utf8), to: app.appendingPathComponent(ProofFiles.stampName))
-        status = "Obtaining Apple provisioning and signing \(name)…"
-        let profile = try await runtime.apple.sign(
-            app: app, name: name, bundleID: bundleID, udid: udid,
+        status = "Obtaining Apple provisioning for \(name)…"
+        let signing = try await runtime.apple.prepare(
+            name: name, bundleID: bundleID, udid: udid,
             bootstrapIdentity: signerIdentity, existingIdentity: expectedIdentity,
             installedApplicationID: installed?.applicationID
         )
+        let profile = signing.profile
+        var profileFallback = false
+        if !reinstall, let sourceBundleID, state.managedIDs?.contains(sourceBundleID) == true,
+           let installed, installed.build == build.value,
+           let oldProfiles = try? await runtime.device.freeProfiles() {
+            let identity = try AppIdentity(profile: profile)
+            let matching = oldProfiles.filter { (try? AppIdentity(profile: $0)) == identity }
+            let oldKeys = Set(matching.flatMap { $0.certificates.map { $0.serialNumber.lowercased() } })
+            let newKeys = Set(profile.certificates.filter { $0.expiryDate > Date() }.map { $0.serialNumber.lowercased() })
+            if InstallFeedback.canRenew(installed: installed.build, requested: build, oldKeys: oldKeys, newKeys: newKeys),
+               let latest = matching.map(\.expirationDate).max(), profile.expirationDate >= latest {
+                status = "Renewing \(name)’s profile in place…"
+                let alreadyPresent = matching.contains { $0.uuid == profile.uuid && $0.data == profile.data }
+                // An interrupted response can follow a successful write. Always verify the device state.
+                if !alreadyPresent { try? await runtime.device.renew(profile) }
+                if let currentProfiles = try? await runtime.device.freeProfiles(),
+                   currentProfiles.contains(where: { $0.uuid == profile.uuid && $0.data == profile.data }),
+                   let current = try? await runtime.device.installedApp(bundleID: bundleID),
+                   current.bundleID == bundleID, current.build == build.value,
+                   current.teamID.map({ $0 == identity.teamID }) ?? true,
+                   current.applicationID.map({ $0 == identity.applicationID }) ?? true {
+                    var updated = state
+                    updated.record(InstallReceipt(identity: identity, build: build, profileID: profile.uuid,
+                                                  expiresAt: profile.expirationDate, confirmedAt: Date()), for: sourceBundleID)
+                    updated.setPending(nil, for: sourceBundleID)
+                    try saveState(updated, files: files)
+                    await scheduleReminders(name: name, id: sourceBundleID, expiration: profile.expirationDate)
+                    status = profile.expirationDate > latest
+                        ? "Verified a later profile for \(name). Open it to check launch."
+                        : "Verified \(name)’s profile. Its expiration hasn’t advanced."
+                    return
+                }
+                profileFallback = true
+            }
+        }
         if isSigner, let ownExpiration, profile.expirationDate <= ownExpiration {
             status = "Apple returned no later expiry for Personal Signer. The running copy is unchanged. Retry before it expires."
             return
         }
+        status = "Signing \(name)…"
+        try await signing.sign(app)
         let pending = PendingInstall(
             stamp: stamp, isSigner: isSigner, identity: try AppIdentity(profile: profile),
             build: build, profileID: profile.uuid, expiresAt: profile.expirationDate,
@@ -308,7 +403,14 @@ final class ProofController: ObservableObject {
         }
         try saveState(next, files: files)
         status = "Waiting for iOS to install \(name)…"
-        try await runtime.device.install(stagingID: stagingID, appName: app.lastPathComponent)
+        do {
+            try await runtime.device.install(stagingID: stagingID, appName: app.lastPathComponent)
+        } catch {
+            let detail = Self.display(error, fallback: "The installer didn’t confirm completion.")
+            let prefix = profileFallback ? "Profile renewal couldn’t be verified. " : ""
+            throw ProofIssue.message("\(name) · \(prefix)\(detail)")
+        }
+        checked = false
 
         guard let sourceBundleID else {
             waitingForRelaunch = true
@@ -506,9 +608,6 @@ final class ProofController: ObservableObject {
             if diagnostic.contains("1016") || diagnostic.contains("not been unlocked") {
                 return "Unlock the iPhone, keep it awake, and retry."
             }
-            if diagnostic.contains("maximum number of apps") || diagnostic.contains("0xe8008029") {
-                return "This iPhone has reached Apple's three free-development app slots. Free a slot before trying again."
-            }
             switch issue {
             case .pairingNotLoaded, .invalidPairing:
                 return "The pairing couldn't be authenticated. Export a new Remote Pairing record over USB."
@@ -516,8 +615,8 @@ final class ProofController: ObservableObject {
                 return "Connect LocalDevVPN and Wi-Fi, unlock the iPhone, and check the Remote Pairing port."
             case .lookupApps:
                 return "Couldn't check the installed app identity. Unlock the iPhone and reconnect LocalDevVPN before retrying."
-            case .installApp:
-                return "iOS didn't confirm installation. Check Developer Mode, developer trust, the three-app limit, and the existing app's signing identity. You can retry this build."
+            case .installApp(let reason):
+                return InstallFeedback.detail(reason)
             default:
                 return fallback
             }

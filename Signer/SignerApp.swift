@@ -34,7 +34,7 @@ private struct SignerView: View {
                         Label("Refresh plan", systemImage: "square.stack.3d.up.fill")
                             .font(.headline)
                         Spacer()
-                        Text("\(proof.installedApps.count + 1) of 3").monospacedDigit()
+                        Text("\(proof.installedApps.count) of 2 apps").monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                     ForEach(0..<ProofState.capacity, id: \.self) { index in
@@ -56,14 +56,34 @@ private struct SignerView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(!canInstall)
                 } footer: {
-                    Text("Two apps plus the signer. Other free-development apps on the phone also count toward the three-app limit. Keep LocalDevVPN connected and reopen the signer after it updates.")
+                    Text("This plan counts linked apps. To add an app already on your phone, use Link Installed App under its saved IPA. Keep LocalDevVPN connected and reopen the signer after it updates.")
                 }
                 .disabled(disabled)
 
-                Section("Personal Signer") {
+                Section("Status") {
                     if proof.busy { ProgressView() }
                     Text(proof.status)
+                        .textSelection(.enabled)
                         .accessibilityIdentifier("proof-status")
+                    Button("Check Installed Apps") {
+                        Task { await proof.checkInstalled(peer: peer, port: port) }
+                    }
+                    .disabled(disabled || !proof.pairingImported)
+                    if proof.checked {
+                        ForEach(proof.found.keys.sorted(), id: \.self) { id in
+                            VStack(alignment: .leading) {
+                                Text(proof.installedName(id))
+                                Text(id).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Text(proof.checkIncomplete
+                             ? "Partial results. Some profiles or apps couldn’t be checked."
+                             : "Matches saved IPA identifiers and free profiles. Only iOS can confirm available slots.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("Personal Signer") {
                     if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
                         LabeledContent("Signer build", value: build)
                     }
@@ -171,8 +191,8 @@ private struct SignerView: View {
         let managed = proof.isManaged(app)
         return Section(app.name) {
             Text(app.bundleID).font(.footnote).foregroundStyle(.secondary)
-            if let receipt, receipt.identity.bundleID != app.bundleID {
-                LabeledContent("Installed bundle ID", value: receipt.identity.bundleID)
+            if let target = proof.state.target(for: app.id), target.bundleID != app.id {
+                LabeledContent("Signed bundle ID", value: target.bundleID)
             }
             LabeledContent("Imported build", value: app.build.description)
             if let receipt {
@@ -181,9 +201,15 @@ private struct SignerView: View {
                 LabeledContent("Last confirmed") { Text(receipt.confirmedAt, format: .dateTime) }
                 LabeledContent("Status", value: pending != nil ? "Retry needed" : (!managed ? "Paused" : (receipt.expiresAt > Date() ? "Managed" : "Expired")))
             } else {
-                LabeledContent("Status", value: pending == nil ? "Ready to sign" : "Retry needed")
+                LabeledContent("Status", value: managed ? "Linked · refresh to verify" : (pending == nil ? "Ready to sign" : "Retry needed"))
             }
             if managed || proof.installedApps.count < ProofState.capacity {
+                if !managed {
+                    Button("Link Installed App") {
+                        Task { await proof.link(app, peer: peer, port: port) }
+                    }
+                    .disabled(!proof.pairingImported)
+                }
                 Button(managed ? "Refresh" : (receipt == nil ? "Sign and Install" : "Install and Resume")) {
                     Task { await proof.install(app, peer: peer, port: port) }
                 }
@@ -193,6 +219,12 @@ private struct SignerView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if managed {
+                Button("Install Saved Build") {
+                    Task { await proof.install(app, peer: peer, port: port, reinstall: true) }
+                }
+                .disabled(!canInstall)
+                Text("Refresh can renew the profile alone. To replace the app with a different IPA of the same build number, use Install Saved Build.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Button("Stop Managing") { proof.stopManaging(app) }
                 Text("Keeps the app and its data. This only removes it from Refresh All and reminders.")
                     .font(.footnote).foregroundStyle(.secondary)

@@ -20,6 +20,12 @@ struct AppIdentity: Codable, Equatable {
     let teamID: String
     let applicationID: String
 
+    init(bundleID: String, teamID: String, applicationID: String) {
+        self.bundleID = bundleID
+        self.teamID = teamID
+        self.applicationID = applicationID
+    }
+
     #if !SIGNER_TEST
     init(profile: ProvisioningProfile) throws {
         guard let applicationID = profile.entitlements["application-identifier"] as? String,
@@ -120,6 +126,38 @@ struct ProofState: Codable {
     static let capacity = 2
     // Nil is the build 5/6 format. An empty array explicitly opts out of every app.
     var managedIDs: [String]?
+    // A link identifies a verified installed copy. It is not an installation receipt.
+    var linkedApps: [String: AppIdentity]?
+
+    func target(for id: String) -> AppIdentity? {
+        linkedApps?[id] ?? receipt(for: id)?.identity ?? pendingInstall(for: id)?.identity
+    }
+
+    func checkTarget(_ target: String, for source: String, signer: AppIdentity) throws {
+        guard (target == source || target == source + "." + signer.teamID),
+              target.lowercased() != signer.bundleID.lowercased() else {
+            throw ProofIssue.message("This IPA doesn’t match the installed app identifier.")
+        }
+        for id in managedIDs ?? [] where id != source {
+            if (self.target(for: id)?.bundleID ?? id).lowercased() == target.lowercased() {
+                throw ProofIssue.message("Another saved IPA already manages that installed app.")
+            }
+        }
+    }
+
+    mutating func link(_ source: String, identity: AppIdentity, signer: AppIdentity) throws {
+        try checkTarget(identity.bundleID, for: source, signer: signer)
+        guard identity.teamID == signer.teamID,
+              identity.applicationID == signer.teamID + "." + identity.bundleID,
+              receipt(for: source).map({ $0.identity == identity }) ?? true,
+              linkedApps?[source].map({ $0 == identity }) ?? true else {
+            throw ProofIssue.message("The installed identity differs from this app’s original signing team or bundle ID. Keep the existing app.")
+        }
+        try enroll(source)
+        var links = linkedApps ?? [:]
+        links[source] = identity
+        linkedApps = links
+    }
 
     func selected(from apps: [ImportedApp]) -> [String] {
         let known = Set(apps.map(\.bundleID))
@@ -175,6 +213,41 @@ struct ProofState: Codable {
            (pending.sourceBundleID ?? ImportedApp.probeBundleID) == bundleID {
             self.pending = nil
         }
+    }
+}
+
+enum InstallFeedback {
+    static func detail(_ reason: String) -> String {
+        let lower = reason.lowercased()
+        if lower.contains("maximum number of installed apps") || lower.contains("maximum number of apps")
+            || lower.contains("maximum number of free") || lower.contains("freeapplimit") {
+            return "iOS reports the free app limit. Use Check Installed Apps and link an existing copy before trying another install."
+        }
+        if lower.contains("0xe8008029") || lower.contains("signature version") {
+            return "iOS rejected the code signature version (0xE8008029). Rebuild the IPA with a current toolchain."
+        }
+        if lower.contains("application-identifier") || lower.contains("application identifier") || lower.contains("upgrade's") {
+            return "iOS rejected the update’s application identifier. Check the original account and bundle ID. Keep the installed app."
+        }
+        if lower.contains("0xe8008016") || lower.contains("invalid entitlements") {
+            return "The app’s entitlements don’t match its profile. Check the app’s signing capabilities."
+        }
+        if lower.contains("0xe8008015") || lower.contains("valid provisioning profile") {
+            return "iOS found no matching provisioning profile. Sign in again with the original Apple Account and retry."
+        }
+        if lower.contains("no space left") || lower.contains("insufficient storage") {
+            return "iOS ran out of space during installation."
+        }
+        // Display the installation proxy's bounded reason only. Never pass Apple account errors here.
+        let plain = String(reason.prefix(1400))
+            .replacingOccurrences(of: #"(?i)(?:file:)?/[^\s()]+|[a-f0-9]{24,}|[\w.+-]+@[\w.-]+"#, with: "…", options: .regularExpression)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return "Installer reported “" + String(plain.prefix(550)) + "”. Check Installed Apps before retrying."
+    }
+
+    static func canRenew(installed: String?, requested: AppBuildNumber, oldKeys: Set<String>, newKeys: Set<String>) -> Bool {
+        guard let installed, installed == requested.value, !oldKeys.isEmpty else { return false }
+        return oldKeys.isSubset(of: newKeys)
     }
 }
 

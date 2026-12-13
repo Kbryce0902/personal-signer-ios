@@ -147,11 +147,23 @@ final class AppleSigning {
         try saveKey(key)
     }
 
-    func sign(
-        app: URL, name: String, bundleID: String, udid: String,
+    struct SigningPlan {
+        let profile: ProvisioningProfile
+        let team: Team
+        let key: KeyStore
+
+        func sign(_ app: URL) async throws {
+            try await AppBundleSigner(team: team, keyStore: key).signApp(
+                at: app, provisioningProfiles: [profile]
+            )
+        }
+    }
+
+    func prepare(
+        name: String, bundleID: String, udid: String,
         bootstrapIdentity: AppIdentity, existingIdentity: AppIdentity?,
         installedApplicationID: String?
-    ) async throws -> ProvisioningProfile {
+    ) async throws -> SigningPlan {
         let context = try await signingSession(teamID: bootstrapIdentity.teamID)
         let team = context.team
         let session = context.session
@@ -190,10 +202,7 @@ final class AppleSigning {
             throw ProofIssue.message("The new app identity doesn't match the installed identity. Keep the original signed bundle ID and Apple team.")
         }
 
-        try await AppBundleSigner(team: team, keyStore: key).signApp(
-            at: app, provisioningProfiles: [profile]
-        )
-        return profile
+        return SigningPlan(profile: profile, team: team, key: key)
     }
 
     static func sameUDID(_ left: String, _ right: String) -> Bool {

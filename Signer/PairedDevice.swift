@@ -107,6 +107,22 @@ final class PairedDevice {
         }
     }
 
+    // The gateway writes temporary profile files. Keep them under protected, excluded staging.
+    func freeProfiles() async throws -> [ProvisioningProfile] {
+        let stage = try files.newStagingDirectory()
+        defer { try? FileManager.default.removeItem(at: stage) }
+        _ = try await muxer.core.dumpProfiles(docsPath: stage.path, mode: .raw)
+        let folder = stage.appendingPathComponent("Profiles", isDirectory: true)
+        let entries = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        return entries.filter { $0.pathExtension == "mobileprovision" }
+            .compactMap { try? ProvisioningProfile(fileURL: $0) }
+            .filter { $0.isFreeProvisioningProfile && ImportedApp.supportsBundleID($0.bundleIdentifier) }
+    }
+
+    func renew(_ profile: ProvisioningProfile) async throws {
+        try await muxer.core.installProvisioningProfile(profile: profile.data)
+    }
+
     func stage(_ app: URL, as stagingID: String) async throws {
         try await muxer.core.sendAppBundleAfc(bundleId: stagingID, appURL: app)
     }
