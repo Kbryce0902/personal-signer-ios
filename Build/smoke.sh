@@ -8,7 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 cp -R App Build Tests FashionEye.xcodeproj "$tmp"
 cd "$tmp"
 cp Tests/Preview.swift App/
-sed -i '' '/\.tint(\.plum)/a\
+sed -i '' '/\.tint(Color\.plum)/a\
             .onAppear { seedPreview(closet, session) }
 ' App/FashionEye.swift
 swift Build/Icon.swift App/Assets.xcassets/AppIcon.appiconset/Icon.png

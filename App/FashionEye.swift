@@ -25,7 +25,7 @@ import ImageIO
                     }
                 }
             }
-            .tint(.plum)
+            .tint(Color.plum)
             .environment(closet).environment(session)
             .alert("FashionEye", isPresented: Binding(get: { closet.message != nil }, set: { if !$0 { closet.message = nil } })) {
                 Button("OK") { closet.message = nil }
@@ -117,7 +117,7 @@ struct PieceLine: View {
     var body: some View {
         HStack(spacing: 14) {
             PiecePhoto(item: item).padding(5).frame(width: 60, height: 62)
-                .background(.paper, in: .rect(cornerRadius: 13))
+                .background(Color.paper, in: .rect(cornerRadius: 13))
             VStack(alignment: .leading, spacing: 5) {
                 Text(item.title).font(.headline).lineLimit(2)
                 Text(item.pattern.rawValue + " · " + item.formality.rawValue)
@@ -149,10 +149,10 @@ struct ClosetView: View {
                 if closet.catalog.pieces.isEmpty {
                     VStack(spacing: 18) {
                         Image(systemName: "hanger").font(.system(size: 76, weight: .thin))
-                            .foregroundStyle(.plum).frame(width: 156, height: 156)
-                            .background(.plum.opacity(0.09), in: Circle())
+                            .foregroundStyle(Color.plum).frame(width: 156, height: 156)
+                            .background(Color.plum.opacity(0.09), in: Circle())
                             .overlay(alignment: .topTrailing) {
-                                Image(systemName: "sparkles").font(.largeTitle).foregroundStyle(.plum)
+                                Image(systemName: "sparkles").font(.largeTitle).foregroundStyle(Color.plum)
                             }
                         Text("Start with a favorite").font(.system(.title, design: .serif, weight: .medium))
                         Text("Add a top, bottoms and shoes, or a one-piece and shoes, for your first look.")
@@ -197,7 +197,7 @@ struct ClosetView: View {
                         Button { editor = item } label: {
                             VStack(alignment: .leading, spacing: 7) {
                                 PiecePhoto(item: item).padding(13).aspectRatio(0.88, contentMode: .fit)
-                                    .background(.paper, in: .rect(cornerRadius: 22))
+                                    .background(Color.paper, in: .rect(cornerRadius: 22))
                                 HStack {
                                     Text(item.title).font(.subheadline.bold()).lineLimit(1)
                                     Spacer(minLength: 2)

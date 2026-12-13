@@ -155,7 +155,7 @@ struct GeneratorView: View {
                                 session.refresh()
                             } label: {
                                 Label(item.title, systemImage: "lock.open").font(.caption.bold())
-                                    .padding(9).background(.plum.opacity(0.1), in: Capsule())
+                                    .padding(9).background(Color.plum.opacity(0.1), in: Capsule())
                             }.accessibilityLabel("Unlock " + item.title)
                         }
                     }
@@ -197,7 +197,7 @@ struct GeneratorView: View {
             Button("Next", systemImage: "chevron.right") { session.index += 1 }
                 .disabled(session.index + 1 >= session.looks.count).labelStyle(.iconOnly).frame(width: 28, height: 40)
             Spacer()
-            Text("\(look.score)/100").font(.system(.title3, design: .serif, weight: .semibold)).foregroundStyle(.plum)
+            Text("\(look.score)/100").font(.system(.title3, design: .serif, weight: .semibold)).foregroundStyle(Color.plum)
                 .accessibilityLabel("Style score \(look.score) out of 100")
             Button("Favorite", systemImage: closet.isSaved(look) ? "heart.fill" : "heart") { closet.toggle(look) }
                 .labelStyle(.iconOnly).buttonStyle(.glass).accessibilityLabel(closet.isSaved(look) ? "Remove favorite" : "Save favorite")
@@ -246,7 +246,7 @@ struct Board: View {
                 Image(systemName: fixed ? "lock.fill" : "lock.open").font(.footnote.weight(.semibold))
                     .frame(width: 32, height: 32).glassEffect(.regular, in: Circle()).padding(6)
             }.accessibilityLabel((fixed ? "Unlock " : "Lock ") + item.title)
-        }.background(.paper, in: .rect(cornerRadius: 22))
+        }.background(Color.paper, in: .rect(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.plum.opacity(fixed ? 0.7 : 0), lineWidth: 1.5).allowsHitTesting(false))
     }
 }
@@ -266,7 +266,7 @@ struct SwapView: View {
                     Button { session.replace(with: alternative); dismiss() } label: {
                         HStack {
                             PieceLine(item: newItem)
-                            Text("\(alternative.score)").monospacedDigit().foregroundStyle(.plum)
+                            Text("\(alternative.score)").monospacedDigit().foregroundStyle(Color.plum)
                         }
                     }.buttonStyle(.plain)
                 }
@@ -297,7 +297,7 @@ struct FavoritesView: View {
                                 HStack(spacing: 5) {
                                     ForEach(look.items) { item in PiecePhoto(item: item) }
                                 }.frame(height: 146).padding(14)
-                                    .background(.paper, in: .rect(cornerRadius: 24))
+                                    .background(Color.paper, in: .rect(cornerRadius: 24))
                             }.buttonStyle(.plain)
                             HStack {
                                 Button { session.open(look) } label: {

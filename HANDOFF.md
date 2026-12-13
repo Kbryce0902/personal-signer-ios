@@ -1,15 +1,25 @@
 # FashionEye engineering handoff
 
-## First milestone
-A standalone iPhone app targeting iOS 26 and later, including iOS 27. SwiftUI handles interaction. Vision and local pixel analysis produce a draft for human review. A pure Swift outfit engine ranks sets of wardrobe IDs. No network service or API keys.
+## Scope and user flow
 
-## Work in progress
-- Implement garment recognition, the rule-based stylist and synthetic regression tests.
-- Connect capture, corrections, local storage, filters, locks, favorites and feedback.
-- Compile a device build with Xcode, check the unsigned bundle and document remaining physical device checks.
+FashionEye 1.0.0 (1) is an iPhone-only app. The iOS 26 deployment floor enables native glass controls and supports the requested iOS 27 device. The app needs no accounts, API keys, backend, paid services or desktop connection. Use a personal signing app for installation and renewal.
 
-## Integration checkpoint
-The closet, local JSON store, PNG cache, camera, Photos picker and editor are implemented. The portable tests run under Swift 6.1.2 on Linux. Storage round trips and synthetic color, texture and label checks pass. The Vision segmentation requests need Apple runtime verification. Next connect the generator, test device compilation, then retrieve and inspect the unsigned IPA.
+Capture a single garment or import one via Photos. Review the cutout, correct details, then tap Add. Build a closet with shoes plus a top and bottom or a one-piece. Choose a starting garment from the hanger button or a closet item. The generator supports filters, locks, single-slot swaps, ratings and favorites. A favorite stores references to wardrobe items, so later edits remain visible. Deleting a garment removes dependent favorites and votes. Changing its category can invalidate and remove a saved combination.
 
-## Mac build checkpoint
-Xcode 26.6 runner passed the 840 outfit checks, 13 synthetic scan checks and the catalog persistence suite. A three-channel AppKit drawing target failed to create the icon context. The renderer now uses an opaque 32-bit Core Graphics bitmap.
+## Architecture
+
+- App/FashionEye.swift hosts three SwiftUI tabs, adaptive closet grid, color palette, search and a memory-bounded thumbnail cache. The system appearance controls light and dark modes.
+- App/Import.swift manages camera permission, PhotosPicker, review and correction. Changing garment type restores suggested style, formality, fit and season defaults. The full source photo is held only for review. Saving retains the selected rendering in the app sandbox.
+- App/Scan.swift normalizes orientation, caps the longest side at 1280 pixels, requests a Vision foreground mask and selects a centrally weighted main instance. Vision classifies a neutral-matted copy. Label mapping and a silhouette fallback estimate the category. A 128 × 128 color sample uses eroded alpha, spatial weighting, optional skin suppression, weighted color bins and repeated edge counts. Ambiguous detections prompt review.
+- App/Wardrobe.swift atomically writes catalog.json and UUID-keyed PNGs under Application Support/Closet. A decoding failure blocks mutation. Favorites reference IDs. Votes use the sorted set of piece IDs. Keep the same app identity across renewals. No app-level sync, account or server. Normal iOS device backup policy may apply.
+- App/Stylist.swift evaluates full outfits with hue distance, saturation, value, perceived brightness, contrast, accent repeats, neutral foundations, print complexity, silhouette, style, season and formality. Bounded search ranks up to 12 complete looks scoring at least 65. Seasons and occasions help break ties. Votes apply to the rated set and carry smaller, bounded adjustments to repeated pairs. Scores express rule weights, not probabilities.
+- App/Looks.swift owns the generation session, background ranking task, lock set, replacement sheet, filters and favorites. Replacement candidates keep all other IDs unchanged.
+- Build/Icon.swift draws the native icon during packaging. Build/device.sh uses Xcode to produce an unsigned release. Build/verify.py checks the archive and Mach-O load commands independently. Build/smoke.sh works in a temporary simulator project with fixture code isolated from the product. See README.md for the commands.
+
+## Limitations and next tests
+
+Vision supplies general image labels. There is no bundled, custom-trained clothing model. Style, formality and fit are estimates based primarily on garment type and pattern. Fit cannot reliably be inferred relative to a particular wearer. A flat lay under diffuse neutral lighting is the best input. A model wearing the clothing, strong shadows, matching backgrounds, very small prints, translucent material or a connected hanger can still confuse the scanner. A pair of shoes may yield one isolated shoe. Use full photo or retake during review. Scan one item per photo.
+
+The search considers at most one layer and one accessory. It trades exhaustive enumeration for predictable work. Feedback is local, and a small closet may have no high-quality alternatives. Visual taste is subjective. Synthetic tests exercise logic and do not establish real-photo accuracy.
+
+On the target phone, verify personal signing, camera permission and denial, camera rotation, HEIC import, segmentation under mixed lighting, correction, relaunch persistence, locked swaps, dark appearance, rating changes, and continued access after a signing refresh. Compare recommendations with the owner's preferences and collect representative misclassifications before tuning thresholds.

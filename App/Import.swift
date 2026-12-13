@@ -30,7 +30,7 @@ struct ImportView: View {
             } else {
                 VStack(spacing: 20) {
                     Image(systemName: "viewfinder").font(.system(size: 94, weight: .thin))
-                        .foregroundStyle(.plum)
+                        .foregroundStyle(Color.plum)
                         .overlay { Image(systemName: "tshirt").font(.largeTitle) }
                     Text("One piece at a time").font(.system(.title2, design: .serif, weight: .medium))
                     Text("Lay it flat on a contrasting surface. Keep hands and hangers out of frame and use soft daylight.")

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 xcodebuild -version
-xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -swift-version 5 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios26.0 App/*.swift
+xcrun --sdk iphoneos swiftc -typecheck -whole-module-optimization -parse-as-library -swift-version 5 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios26.0 App/*.swift
 swift Build/Icon.swift App/Assets.xcassets/AppIcon.appiconset/Icon.png
 mkdir -p out
 xcodebuild -project FashionEye.xcodeproj -scheme FashionEye -configuration Release \
