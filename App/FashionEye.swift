@@ -74,11 +74,11 @@ private actor ImageShelf {
     init() { cache.totalCostLimit = 48 * 1024 * 1024 }
     func get(_ url: URL) -> UIImage? {
         if let image = cache.object(forKey: url as NSURL) { return image }
-        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                        kCGImageSourceCreateThumbnailWithTransform: true,
-                       kCGImageSourceThumbnailMaxPixelSize: 640] as CFDictionary
+                       kCGImageSourceThumbnailMaxPixelSize: 640]
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         let image = UIImage(cgImage: cg)
         cache.setObject(image, forKey: url as NSURL, cost: cg.bytesPerRow * cg.height)
         return image

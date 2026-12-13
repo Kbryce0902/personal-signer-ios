@@ -1,10 +1,10 @@
 import AppKit
 // Native vector master. A gold hanger forms the iris inside a pearl eye.
 let size = 1024
-let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-    bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
-    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-let context = NSGraphicsContext(bitmapImageRep: bitmap)!
+let pixels = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
+                       bytesPerRow: 4 * size, space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+let context = NSGraphicsContext(cgContext: pixels, flipped: false)
 NSGraphicsContext.current = context
 let bounds = NSRect(x: 0, y: 0, width: CGFloat(size), height: CGFloat(size))
 let ink = NSColor(srgbRed: 0.16, green: 0.042, blue: 0.18, alpha: 1)
@@ -31,5 +31,5 @@ hanger.lineCapStyle = .round
 hanger.lineJoinStyle = .round
 NSColor(srgbRed: 1, green: 0.79, blue: 0.57, alpha: 1).setStroke()
 hanger.stroke()
-context.flushGraphics()
+let bitmap = NSBitmapImageRep(cgImage: pixels.makeImage()!)
 try bitmap.representation(using:.png,properties:[:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
