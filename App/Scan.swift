@@ -51,6 +51,10 @@ enum ScannerEngine {
                 if object.multiple {
                     warnings.append("Several objects detected. Check that the cutout shows the right piece.")
                 }
+            } else if let simple = flatLay(original) {
+                image = simple
+                isolated = true
+                warnings.append("Check the edges. FashionEye used the plain background to find this piece.")
             } else {
                 warnings.append("No clear cutout. Retake against a plain, contrasting background for better results.")
             }
@@ -104,6 +108,25 @@ enum ScannerEngine {
         CGImageDestinationAddImage(sink, image, nil)
         guard CGImageDestinationFinalize(sink) else { throw PhotoError.render }
         return ScanResult(png: png as Data, garment: item, warnings: warnings, isolated: isolated)
+    }
+
+    private static func flatLay(_ original: CGImage) -> CGImage? {
+        let w = original.width, h = original.height
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        var rgba = [UInt8](repeating: 0, count: 4*w*h)
+        let drawn = rgba.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h,
+                bitsPerComponent: 8, bytesPerRow: 4*w, space: space, bitmapInfo: info) else { return false }
+            ctx.draw(original, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn, let box = FlatLay.removeBackground(&rgba, width: w, height: h),
+              let provider = CGDataProvider(data: Data(rgba) as CFData),
+              let output = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+                   bytesPerRow: w*4, space: space, bitmapInfo: CGBitmapInfo(rawValue: info),
+                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return nil }
+        return output.cropping(to: CGRect(x: box.x, y: box.y, width: box.width, height: box.height))
     }
 
     private static func foreground(_ image: CGImage) throws -> (image: CGImage, multiple: Bool) {
@@ -354,5 +377,68 @@ struct FabricSample {
         if high > 3 || accents > 1 { return .abstract }
         if high > 0.55 && accents >= 1 { return .graphic }
         return .solid
+    }
+}
+
+// Conservative backup for flat lays. Only erase pixels connected to the border,
+// so white details enclosed in a red shirt survive a white backdrop.
+enum FlatLay {
+    struct Bounds {
+        let x: Int, y: Int, width: Int, height: Int
+    }
+
+    static func removeBackground(_ bytes: inout [UInt8], width w: Int, height h: Int) -> Bounds? {
+        guard w >= 48, h >= 48, bytes.count == w*h*4 else { return nil }
+        var rim = [Int]()
+        for x in 0..<w { rim.append(x); rim.append((h-1)*w+x) }
+        for y in 1..<(h-1) { rim.append(y*w); rim.append(y*w+w-1) }
+        guard rim.allSatisfy({ bytes[$0*4+3] > 247 }) else { return nil }
+        func median(_ channel: Int) -> Int {
+            let values = rim.map { bytes[$0*4+channel] }.sorted()
+            return Int(values[values.count/2])
+        }
+        let r = median(0), g = median(1), b = median(2)
+        func distance(_ index: Int) -> Int {
+            let i = 4*index
+            return max(abs(Int(bytes[i])-r), abs(Int(bytes[i+1])-g), abs(Int(bytes[i+2])-b))
+        }
+        guard rim.filter({ distance($0) <= 25 }).count * 100 >= rim.count * 94 else { return nil }
+        var queue = [Int32]()
+        queue.reserveCapacity(w*h)
+        var marks = [UInt8](repeating: 0, count: w*h)
+        func visit(_ i: Int) {
+            guard marks[i] == 0 else { return }
+            if distance(i) <= 36 {
+                marks[i] = 1
+                queue.append(Int32(i))
+            } else { marks[i] = 2 }
+        }
+        for i in rim { visit(i) }
+        var head = 0
+        while head < queue.count {
+            let i = Int(queue[head])
+            head += 1
+            if i % w > 0 { visit(i-1) }
+            if i % w < w-1 { visit(i+1) }
+            if i >= w { visit(i-w) }
+            if i < w*(h-1) { visit(i+w) }
+        }
+        let remaining = w*h - queue.count
+        guard remaining > w*h/20, remaining < w*h*9/10 else { return nil }
+        var left = w, top = h, right = 0, bottom = 0, distinct = 0
+        for i in marks.indices where marks[i] != 1 {
+            let x = i % w, y = i / w
+            left = min(left, x); right = max(right, x)
+            top = min(top, y); bottom = max(bottom, y)
+            if distance(i) > 65 { distinct += 1 }
+        }
+        let width = right-left+1, height = bottom-top+1
+        guard distinct > remaining/3, remaining*4 > width*height, width > 24, height > 24,
+              left > 0, top > 0, right < w-1, bottom < h-1 else { return nil }
+        for index in queue {
+            let i = 4*Int(index)
+            bytes[i] = 0; bytes[i+1] = 0; bytes[i+2] = 0; bytes[i+3] = 0
+        }
+        return Bounds(x: left, y: top, width: width, height: height)
     }
 }

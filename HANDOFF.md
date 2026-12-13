@@ -2,7 +2,7 @@
 
 ## Scope and user flow
 
-FashionEye 1.0.0 (1) is an iPhone-only app. The iOS 26 deployment floor enables native glass controls and supports the requested iOS 27 device. The app needs no accounts, API keys, backend, paid services or desktop connection. Use a personal signing app for installation and renewal.
+FashionEye 1.0.1 (2) is an iPhone-only app. The iOS 26 deployment floor enables native glass controls and supports the requested iOS 27 device. The app needs no accounts, API keys, backend, paid services or desktop connection. Use a personal signing app for installation and renewal.
 
 Capture a single garment or import one via Photos. Review the cutout, correct details, then tap Add. Build a closet with shoes plus a top and bottom or a one-piece. Choose a starting garment from the hanger button or a closet item. The generator supports filters, locks, single-slot swaps, ratings and favorites. A favorite stores references to wardrobe items, so later edits remain visible. Deleting a garment removes dependent favorites and votes. Changing its category can invalidate and remove a saved combination.
 
@@ -44,3 +44,7 @@ Device commit 2d0e8fcc5f675266358550594ca4fa2a62701d68 built with Xcode 26.6 and
 ## Simulator validation
 
 The first iPhone 17 Pro Max simulator pass on iOS 26.4.1 showed the populated closet, ranked generator and dark-mode favorites with synthetic SF Symbols. The five-second cold launch capture showed a white screen. The simulator harness now allows more time for first paint and includes a synthetic T-shirt import to exercise the review screen. The harness injects its test hooks in a separate temporary project and leaves the device source unchanged.
+
+## Build 2
+
+The longer simulator check confirmed the first-launch screen. In a synthetic red shirt example Vision did not produce a mask and the full-image analysis picked up the white background. Added a conservative flood fill after Vision misses a mask. The backup requires a uniform perimeter, high foreground contrast and a contained subject. White details inside the subject are retained. Regressions cover a plain shirt with an enclosed white mark, an empty backdrop and a cluttered edge. The review screen still requests confirmation.

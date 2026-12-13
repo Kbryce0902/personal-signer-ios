@@ -2,6 +2,10 @@
 
 An offline SwiftUI closet and personal stylist for iPhone. Requires iOS 26 or later. For installation, sign the device IPA with a personal signing app. Use the same signing identity and bundle identifier for upgrades to preserve the sandbox.
 
+## Install the compiled release
+
+Download FashionEye-1.0.1-unsigned.ipa into Files on your iPhone. Open your personal signing app, import the IPA, then sign and install it with your usual account. Keep an available app slot. You can start without opening Xcode. Use iOS Settings to change camera permission if needed. Photos access uses the system picker so you can grant access to individual images.
+
 ## Build
 
 Run the following from the repository root on a Mac with Xcode 26 or newer selected.
@@ -9,9 +13,12 @@ Run the following from the repository root on a Mac with Xcode 26 or newer selec
 ~~~sh
 bash Build/check.sh
 bash Build/device.sh
+python3 Build/verify.py out/FashionEye-1.0.1-unsigned.ipa
 ~~~
 
-The build script renders the app icon from the native drawing in Build/Icon.swift, builds the Xcode project for arm64 iPhone and packages out/FashionEye-1.0.0-unsigned.ipa. For Xcode development, first run the icon generation line from Build/device.sh, then open FashionEye.xcodeproj and select your team for signed builds. No third-party SDKs or credentials required for the unsigned build.
+The verification command applies to the original unsigned file before personal signing.
+
+The build script renders the app icon from the native drawing in Build/Icon.swift, builds the Xcode project for arm64 iPhone and packages out/FashionEye-1.0.1-unsigned.ipa. For Xcode development, first run the icon generation line from Build/device.sh, then open FashionEye.xcodeproj and select your team for signed builds. No third-party SDKs or credentials required for the unsigned build.
 
 See HANDOFF.md for data flow, validation, and device checks.
 
@@ -27,4 +34,4 @@ The app never needs a server. Photos stored only in iCloud may need to download 
 
 ## Testing
 
-Build/check.sh runs portable Swift tests. Build/smoke.sh uses a disposable copy and a simulator with SF Symbols as fixture artwork. It records an empty closet, populated closet, generated combination and dark-mode favorites. Test fixtures never enter the device app.
+Build/check.sh runs portable Swift tests. Build/smoke.sh uses a disposable copy and a simulator with SF Symbols as fixture artwork. It records an empty closet, synthetic photo review, populated closet, generated combination and dark-mode favorites. Test fixtures never enter the device app.

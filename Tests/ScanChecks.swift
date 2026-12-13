@@ -51,6 +51,28 @@ import Foundation
         precondition(GarmentGuess.match([("shoe", 0.97), ("boot", 0.65)])?.kind == .boots)
         precondition(GarmentGuess.match([("t shirt", 0.89), ("shirt", 0.92)])?.kind == .tee)
         precondition(GarmentGuess.match([("sky", 1)]) == nil)
-        print("Scan checks passed (10 synthetic pixel fixtures and 3 label cases)")
+        var flat = [UInt8](repeating: 255, count: 128*128*4)
+        let blank = flat
+        precondition(FlatLay.removeBackground(&flat, width: 128, height: 128) == nil)
+        for y in 14..<114 {
+            for x in 14..<114 {
+                let sleeve = y < 49
+                if !sleeve && abs(x-64) > 30 { continue }
+                if abs(x-64) < 4 && abs(y-50) < 4 { continue } // enclosed white logo
+                let p = 4*(y*128+x)
+                flat[p+1] = 18; flat[p+2] = 25
+            }
+        }
+        var cluttered = flat
+        for x in 0..<128 { cluttered[x*4] = 0 }
+        precondition(FlatLay.removeBackground(&cluttered, width: 128, height: 128) == nil)
+        let box = FlatLay.removeBackground(&flat, width: 128, height: 128)
+        precondition(box?.width == 100 && box?.height == 100 && flat[3] == 0)
+        precondition(flat[(50*128+64)*4+3] == 255)
+        let measured = FabricSample.read(flat, person: false, isolated: true, aspect: 1)
+        precondition(measured.primary.name == "Red" && measured.secondary == nil)
+        precondition(measured.shape == .tee && measured.pattern == .solid)
+        precondition(blank[3] == 255)
+        print("Scan checks passed (10 pixel fixtures, 3 label cases and flat-lay regression checks)")
     }
 }
