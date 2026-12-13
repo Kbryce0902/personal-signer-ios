@@ -124,3 +124,15 @@ Test two distinct app IDs including a real IPA over 256 MiB. Check both apps lau
 ## Build 8 • link installed apps and renew in place
 
 Build 7 only enrolled an IPA after a confirmed install. A phone could already have both apps installed while the plan showed only one. Its generic .installApp message discarded the iOS reason, so the historical failure cannot be attributed to a specific cause. Keep the existing installations. Test linking an existing second app, then refresh it and verify both apps launch with their data. Only the device can confirm this end to end.
+
+### Recovery and verification
+
+Use iLoader with the same account and bundle ID options to update the signer in place. Do not uninstall it. Connect LocalDevVPN on Wi-Fi, keep the phone unlocked, then tap **Check Installed Apps**. The list covers matches to saved IPAs and reported free profiles. An unmatched profile alone never proves an installation. Use **Link Installed App** under the second saved IPA. Import it first if absent. Verify both apps remain in the plan after restarting Personal Signer. The link itself does not issue a receipt, reset a pending attempt or renew a profile.
+
+Use **Refresh** on each app independently, then **Refresh All**. For an unchanged build on a managed app, the signer can request a profile-only update if the new profile covers the earlier certificates. It checks the returned profile bytes, UUID and installed target after the request. Profile presence cannot prove that iOS will launch the app. Verify launch and retained data separately. Missing or unsuitable profiles and changed builds use the full installation path. Use **Install Saved Build** to force replacement of a same-number build. The signer itself always uses the existing relaunch verification. A failure in the queue still stops it. **Refresh Signer** remains available separately.
+
+The macOS tests cover linking two installed identities, deduplicating aliases, retaining a prior pending job without creating a receipt, persisting both choices, rejecting foreign identities and testing profile eligibility and error mapping. The test app executables are placeholders. The device lookup, Apple provisioning and profile installation services require a real paired iPhone.
+
+### Build 8 artifact
+
+[Actions run 49066759181](https://github.com/Kbryce0902/personal-signer-ios/actions/runs/49066759181) succeeded with Xcode 27.2 on commit `ee22977ffe16986055be0b0b29355b38abb476dd`. The downloaded artifact matched GitHub’s SHA-256. All three IPA checksums and the local verifier passed. The release copy `PersonalSigner-build-8-unsigned.ipa` is 10,598,190 bytes, SHA-256 `75f85f3100c607cfabfeb14fd971ad0044ade33f85b1763e1e3ad92649ad76b2`. The arm64 iPhoneOS executable contains all three new action labels. Hardware verification remains open.
