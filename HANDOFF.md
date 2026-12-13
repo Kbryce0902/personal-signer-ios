@@ -32,7 +32,7 @@ On the target phone, verify personal signing, camera permission and denial, came
 - The icon renderer moved from a three-channel drawing surface to an opaque 32-bit bitmap. Custom SwiftUI colors now use explicit Color references for ShapeStyle inference.
 - The release target compiled on Xcode 26.6. The initial packaging check put the executable after the architecture list in lipo. Its corrected command passes the file before -verify_arch arm64.
 
-## Device package
+## Previous device package (build 1)
 
 Device commit 2d0e8fcc5f675266358550594ca4fa2a62701d68 built with Xcode 26.6 and the iOS 26.5 SDK. Identifier com.fashioneye.wardrobe. Build/verify.py checked the downloaded archive, executable mode, arm64 Mach-O iOS load command, absence of a code signature or provisioning profile, icon and camera usage text. SHA-256 matches the Mac runner.
 
@@ -48,3 +48,16 @@ The first iPhone 17 Pro Max simulator pass on iOS 26.4.1 showed the populated cl
 ## Build 2
 
 The longer simulator check confirmed the first-launch screen. In a synthetic red shirt example Vision did not produce a mask and the full-image analysis picked up the white background. Added a conservative flood fill after Vision misses a mask. The backup requires a uniform perimeter, high foreground contrast and a contained subject. White details inside the subject are retained. Regressions cover a plain shirt with an enclosed white mark, an empty backdrop and a cluttered edge. The review screen still requests confirmation.
+
+### Current deliverable
+
+- FashionEye-1.0.1-unsigned.ipa, 1,087,086 bytes, version 1.0.1 (2), com.fashioneye.wardrobe
+- Device commit 8403f522be7a9f801a9a0109897051263d6b9b2b
+- Build https://github.com/Kbryce0902/personal-signer-ios/actions/runs/49061129046
+- SHA-256 38e02a02cd486a0d4871b4f8223b0269d492ba5372a7970fd3fb7d29817c9378
+- The macOS runner passed the 840 stylist assertions, the original 13 scan cases, the new flat-lay regressions and the storage suite. The downloaded IPA matches the build checksum and passed independent bundle and executable checks with Build/verify.py.
+- Use build 2 for installation. Build 1 used the same bundle identifier and can be upgraded in place with the same signing identity. Physical installation, real photo quality and signing renewal remain device checks.
+
+### Simulator retest
+
+Build 2 passed the simulator launch sequence. The five captures were inspected. The empty closet displayed the expected first-use controls. With the same synthetic red T-shirt on a white background, the backup cutout correctly returned T-shirt, Solid, Red and no accent instead of Other top, Abstract and a white accent. The editor still flagged the uncertain type and fallback edges for review. The populated closet, generator and dark favorites rendered with the expected synthetic items. The test used SF Symbols and a disposable project. The delivered app starts empty and uses the owner's photos. The simulator did not validate actual camera optics, Vision accuracy on natural clothing photos, or physical installation on the requested iOS 27 device.
