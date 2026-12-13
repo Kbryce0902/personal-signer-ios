@@ -143,7 +143,8 @@ struct GeneratorView: View {
                 filter("Season", "leaf", Binding(get: { session.season }, set: { session.season = $0; session.refresh() }))
                 Spacer()
                 if !session.locked.isEmpty || session.season != nil || session.occasion != nil {
-                    Button("Reset") { session.start() }.font(.subheadline)
+                    Button("Reset", systemImage: "arrow.counterclockwise") { session.start() }
+                        .labelStyle(.iconOnly).buttonStyle(.glass)
                 }
             }
             if !session.locked.isEmpty {
@@ -155,8 +156,7 @@ struct GeneratorView: View {
                                 session.refresh()
                             } label: {
                                 Label(item.title, systemImage: "lock.open").font(.caption.bold())
-                                    .padding(9).background(Color.plum.opacity(0.1), in: Capsule())
-                            }.accessibilityLabel("Unlock " + item.title)
+                            }.buttonStyle(.glass).accessibilityLabel("Unlock " + item.title)
                         }
                     }
                 }.scrollIndicators(.hidden)
@@ -191,22 +191,26 @@ struct GeneratorView: View {
     }
     private func header(_ look: Outfit) -> some View {
         HStack(spacing: 12) {
-            Button("Previous", systemImage: "chevron.left") { session.index -= 1 }
-                .disabled(session.index == 0).labelStyle(.iconOnly).frame(width: 28, height: 40)
+            HStack(spacing: 1) {
+                Button("Previous", systemImage: "chevron.left") { session.index -= 1 }
+                .disabled(session.index == 0).labelStyle(.iconOnly).frame(width: 40, height: 44)
             Text("\(session.index + 1) of \(session.looks.count)").font(.subheadline.bold()).monospacedDigit()
             Button("Next", systemImage: "chevron.right") { session.index += 1 }
-                .disabled(session.index + 1 >= session.looks.count).labelStyle(.iconOnly).frame(width: 28, height: 40)
+                .disabled(session.index + 1 >= session.looks.count).labelStyle(.iconOnly).frame(width: 40, height: 44)
+            }.glassEffect(.regular, in: Capsule())
             Spacer()
-            Text("\(look.score)/100").font(.system(.title3, design: .serif, weight: .semibold)).foregroundStyle(Color.plum)
+            Text("\(look.score)/100").font(.headline.monospacedDigit()).foregroundStyle(Color.ink)
                 .accessibilityLabel("Style score \(look.score) out of 100")
             Button("Favorite", systemImage: closet.isSaved(look) ? "heart.fill" : "heart") { closet.toggle(look) }
-                .labelStyle(.iconOnly).buttonStyle(.glass).accessibilityLabel(closet.isSaved(look) ? "Remove favorite" : "Save favorite")
+                .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
+                .contentTransition(.symbolEffect(.replace)).accessibilityLabel(closet.isSaved(look) ? "Remove favorite" : "Save favorite")
         }
     }
     private func vote(_ look: Outfit, _ value: Int, _ symbol: String) -> some View {
         let selected = closet.catalog.feedback[look.id] == value
         return Button { closet.rate(look, value) } label: {
             Image(systemName: symbol + (selected ? ".fill" : ""))
+                .contentTransition(.symbolEffect(.replace))
         }.buttonStyle(.glass).accessibilityLabel(value == 1 ? "More like this" : "Less like this")
             .accessibilityValue(selected ? "Selected" : "Unselected")
     }
@@ -244,10 +248,14 @@ struct Board: View {
             }.buttonStyle(.plain).disabled(fixed)
             Button { session.toggleLock(item) } label: {
                 Image(systemName: fixed ? "lock.fill" : "lock.open").font(.footnote.weight(.semibold))
-                    .frame(width: 32, height: 32).glassEffect(.regular, in: Circle()).padding(6)
+                    .contentTransition(.symbolEffect(.replace))
+                    .foregroundStyle(fixed ? Color(uiColor: .systemBackground) : Color.ink)
+                    .frame(width: 36, height: 36)
+                    .glassEffect(.regular.tint(fixed ? Color.ink : nil).interactive(), in: Circle())
+                    .padding(6).contentShape(Rectangle())
             }.accessibilityLabel((fixed ? "Unlock " : "Lock ") + item.title)
         }.background(Color.paper, in: .rect(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.plum.opacity(fixed ? 0.7 : 0), lineWidth: 1.5).allowsHitTesting(false))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.ink.opacity(fixed ? 0.7 : 0), lineWidth: 1.5).allowsHitTesting(false))
     }
 }
 
@@ -266,7 +274,7 @@ struct SwapView: View {
                     Button { session.replace(with: alternative); dismiss() } label: {
                         HStack {
                             PieceLine(item: newItem)
-                            Text("\(alternative.score)").monospacedDigit().foregroundStyle(Color.plum)
+                            Text("\(alternative.score)").monospacedDigit().foregroundStyle(Color.ink)
                         }
                     }.buttonStyle(.plain)
                 }

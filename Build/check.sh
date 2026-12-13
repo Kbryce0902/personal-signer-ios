@@ -10,3 +10,5 @@ swiftc -D SAMPLE_TESTS App/Stylist.swift App/Scan.swift Tests/ScanChecks.swift -
 "$tmp/pixels"
 swiftc App/Stylist.swift App/Wardrobe.swift Tests/Storage.swift -o "$tmp/store"
 "$tmp/store"
+swiftc App/ReviewQueue.swift Tests/ReviewQueueChecks.swift -o "$tmp/queue"
+"$tmp/queue"

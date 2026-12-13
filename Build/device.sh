@@ -22,7 +22,7 @@ test ! -e "$app/_CodeSignature"
 xcrun lipo "$app/FashionEye" -verify_arch arm64
 xcrun vtool -show-build "$app/FashionEye"
 file "$app/FashionEye"
-ipa="$PWD/out/FashionEye-1.0.1-unsigned.ipa"
+ipa="$PWD/out/FashionEye-1.1.0-unsigned.ipa"
 rm -f "$ipa"
 (cd "$tmp" && /usr/bin/zip -qry "$ipa" Payload)
 unzip -tq "$ipa"

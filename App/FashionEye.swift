@@ -25,7 +25,7 @@ import ImageIO
                     }
                 }
             }
-            .tint(Color.plum)
+            .tint(Color.ink)
             .environment(closet).environment(session)
             .alert("FashionEye", isPresented: Binding(get: { closet.message != nil }, set: { if !$0 { closet.message = nil } })) {
                 Button("OK") { closet.message = nil }
@@ -35,17 +35,34 @@ import ImageIO
 }
 
 extension Color {
-    static let plum = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark
-        ? UIColor(red: 0.90, green: 0.72, blue: 0.93, alpha: 1)
-        : UIColor(red: 0.41, green: 0.15, blue: 0.40, alpha: 1)
-    })
-    static let paper = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark
-        ? UIColor(red: 0.18, green: 0.17, blue: 0.19, alpha: 1)
-        : UIColor(red: 0.955, green: 0.946, blue: 0.938, alpha: 1)
-    })
+    static let ink = Color(uiColor: .label)
+    static let paper = Color(uiColor: .secondarySystemBackground)
 }
+
+struct GlassSymbol: View {
+    let name: String
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: 52, weight: .light))
+            .symbolRenderingMode(.hierarchical)
+            .frame(width: 114, height: 114)
+            .glassEffect(.regular, in: Circle())
+    }
+}
+
+extension Slot {
+    var symbol: String {
+        switch self {
+        case .top: return "tshirt"
+        case .bottom: return "figure.walk"
+        case .onePiece: return "hanger"
+        case .layer: return "square.2.layers.3d"
+        case .shoes: return "shoe"
+        case .accessory: return "bag"
+        }
+    }
+}
+
 extension RGB {
     var color: Color { Color(red: r, green: g, blue: b) }
     init(_ color: Color) {
@@ -148,18 +165,14 @@ struct ClosetView: View {
             Group {
                 if closet.catalog.pieces.isEmpty {
                     VStack(spacing: 18) {
-                        Image(systemName: "hanger").font(.system(size: 76, weight: .thin))
-                            .foregroundStyle(Color.plum).frame(width: 156, height: 156)
-                            .background(Color.plum.opacity(0.09), in: Circle())
-                            .overlay(alignment: .topTrailing) {
-                                Image(systemName: "sparkles").font(.largeTitle).foregroundStyle(Color.plum)
-                            }
-                        Text("Start with a favorite").font(.system(.title, design: .serif, weight: .medium))
+                        GlassSymbol(name: "hanger")
+                        Text("Start with a favorite").font(.title.bold())
                         Text("Add a top, bottoms and shoes, or a one-piece and shoes, for your first look.")
                             .foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button("Add clothing", systemImage: "plus") { adding = true }
                             .buttonStyle(.glassProminent).controlSize(.large).padding(.top, 6)
-                    }.padding(32)
+                    }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(uiColor: .systemGroupedBackground))
                 } else {
                     collection
                 }
@@ -187,7 +200,7 @@ struct ClosetView: View {
                         chip("All · \(closet.catalog.pieces.count)", nil)
                         ForEach(Slot.allCases) { slot in chip(slot.rawValue, slot) }
                     }.padding(.horizontal, 18)
-                }.scrollIndicators(.hidden)
+                }.scrollIndicators(.hidden).scrollClipDisabled()
                 if filtered.isEmpty {
                     ContentUnavailableView("No matching clothes", systemImage: "magnifyingglass",
                         description: Text("Try another category or search term."))
@@ -218,10 +231,17 @@ struct ClosetView: View {
         .searchable(text: $query, prompt: "Find a color, piece or style")
     }
     private func chip(_ label: String, _ slot: Slot?) -> some View {
-        Button { filter = slot } label: {
-            Text(label).font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(height: 40)
-                .background(filter == slot ? Color.plum : Color.paper, in: Capsule())
-                .foregroundStyle(filter == slot ? Color(uiColor: .systemBackground) : Color.primary)
+        let active = filter == slot
+        return Button {
+            withAnimation(.snappy) { filter = slot }
+        } label: {
+            Label(label, systemImage: slot?.symbol ?? "square.grid.2x2")
+                .font(.subheadline.weight(active ? .semibold : .medium))
+                .padding(.horizontal, 15).frame(minHeight: 42)
+                .foregroundStyle(active ? Color(uiColor: .systemBackground) : .ink)
+                .contentShape(Capsule())
         }.buttonStyle(.plain)
+            .glassEffect(.regular.tint(active ? Color.ink : nil).interactive(), in: Capsule())
+            .accessibilityAddTraits(active ? .isSelected : [])
     }
 }

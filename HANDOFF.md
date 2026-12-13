@@ -61,3 +61,11 @@ The longer simulator check confirmed the first-launch screen. In a synthetic red
 ### Simulator retest
 
 Build 2 passed the simulator launch sequence. The five captures were inspected. The empty closet displayed the expected first-use controls. With the same synthetic red T-shirt on a white background, the backup cutout correctly returned T-shirt, Solid, Red and no accent instead of Other top, Abstract and a white accent. The editor still flagged the uncertain type and fallback edges for review. The populated closet, generator and dark favorites rendered with the expected synthetic items. The test used SF Symbols and a disposable project. The delivered app starts empty and uses the owner's photos. The simulator did not validate actual camera optics, Vision accuracy on natural clothing photos, or physical installation on the requested iOS 27 device.
+
+## Build 3 work in progress
+
+User confirmed FashionEye works on the phone. Keep com.fashioneye.wardrobe and the catalog format unchanged. Requested changes are adaptive monochrome Liquid Glass controls, SF Symbols and an ordered multi-select photo picker with one explicit review per item. Process one source at a time. Skip, retry and early exit must never auto-save an unreviewed draft.
+
+### Import and styling checkpoint
+
+App/ReviewQueue.swift maintains order and unique request tickets so an old scan or double tap cannot advance another item. App/Import.swift uses ordered PhotosPicker selection, one active photo, editable results, retry and skip. The bottom action confirms one garment and advances only after a successful write. UIColor.label provides the adaptive tint for tabs and glass controls. No change to catalog storage or outfit ranking. Build/smoke.sh exercises the batch callbacks only in its temporary simulator copy.

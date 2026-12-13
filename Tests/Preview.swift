@@ -29,14 +29,14 @@ func seedPreview(_ closet: Wardrobe, _ session: LookSession) {
 }
 
 @MainActor
-func samplePhoto() -> Data {
+func samplePhoto(_ tint: UIColor = .systemRed) -> Data {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     return UIGraphicsImageRenderer(size: CGSize(width: 800, height: 800), format: format).pngData { context in
         UIColor.white.setFill()
         context.fill(CGRect(x: 0, y: 0, width: 800, height: 800))
         let template = UIImage(systemName: "tshirt.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 400))!
-        template.withTintColor(.systemRed, renderingMode: .alwaysOriginal)
+        template.withTintColor(tint, renderingMode: .alwaysOriginal)
             .draw(in: CGRect(x: 90, y: 140, width: 620, height: 520))
     }
 }
