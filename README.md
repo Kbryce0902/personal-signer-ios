@@ -14,3 +14,17 @@ bash Build/device.sh
 The build script renders the app icon from the native drawing in Build/Icon.swift, builds the Xcode project for arm64 iPhone and packages out/FashionEye-1.0.0-unsigned.ipa. For Xcode development, first run the icon generation line from Build/device.sh, then open FashionEye.xcodeproj and select your team for signed builds. No third-party SDKs or credentials required for the unsigned build.
 
 See HANDOFF.md for data flow, validation, and device checks.
+
+## First look
+
+1. In Closet, tap + and take or choose a photo. Frame a single piece against a contrasting surface. For shoes, one side-on shoe is enough.
+2. Inspect the cutout and confirm the fields. Use the garment picker first because a type change suggests new style, formality, fit and season values. You can override all of them.
+3. Add shoes and either a one-piece or a top and bottoms. Open Outfit Generator to see the best matches. Choose an occasion and season, or use the hanger to start from a particular item.
+4. Tap a padlock to keep a piece or tap an unlocked photo to see compatible substitutes for that slot. The arrows browse ranked results. Generate another reruns the ranking with your latest feedback and skips to the next available result.
+5. Use the heart to keep a combination in Favorites. Thumbs up or down adjusts recommendations. Tap the same thumb again to clear a vote.
+
+The app never needs a server. Photos stored only in iCloud may need to download through the Photos picker before scanning. Deleting the app removes its local data. Avoid uninstalling it between signing renewals.
+
+## Testing
+
+Build/check.sh runs portable Swift tests. Build/smoke.sh uses a disposable copy and a simulator with SF Symbols as fixture artwork. It records an empty closet, populated closet, generated combination and dark-mode favorites. Test fixtures never enter the device app.

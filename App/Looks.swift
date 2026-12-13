@@ -10,6 +10,8 @@ final class LookSession {
     var index = 0
     var busy = false
     var revision = 0
+    private var generatedRevision = -1
+    private var advanceFrom: String?
     var current: Outfit? { looks.indices.contains(index) ? looks[index] : nil }
     var showingSaved = false
     private var work: Task<[Outfit], Never>?
@@ -21,7 +23,8 @@ final class LookSession {
         tab = 1
         refresh()
     }
-    func refresh() {
+    func refresh(advance: Bool = false) {
+        advanceFrom = advance ? current?.id : nil
         showingSaved = false
         revision += 1
     }
@@ -37,7 +40,7 @@ final class LookSession {
         tab = 1
     }
     func generate(_ catalog: Catalog) async {
-        guard !showingSaved else { return }
+        guard !showingSaved, revision != generatedRevision else { return }
         work?.cancel()
         locked.formIntersection(Set(catalog.pieces.map(\.id)))
         let fixed = locked, event = occasion, time = season
@@ -48,8 +51,12 @@ final class LookSession {
         work = task
         let ranked = await task.value
         guard !task.isCancelled, !Task.isCancelled, !showingSaved else { return }
+        generatedRevision = revision
         looks = ranked
-        index = 0
+        if let advanceFrom, let previous = ranked.firstIndex(where: { $0.id == advanceFrom }) {
+            index = (previous + 1) % ranked.count
+        } else { index = 0 }
+        advanceFrom = nil
         busy = false
     }
     func toggleLock(_ item: Garment) {
@@ -82,9 +89,9 @@ struct GeneratorView: View {
                         header(look)
                         Board(look: look, swap: { swapping = $0 })
                         HStack(spacing: 16) {
-                            Button { session.refresh() } label: {
-                                Label(session.locked.isEmpty ? "Generate" : "Style locked", systemImage: "sparkles")
-                                    .frame(maxWidth: .infinity)
+                            Button { session.refresh(advance: true) } label: {
+                                Label(session.locked.isEmpty ? "Generate another" : "Style locked", systemImage: "sparkles")
+                                    .lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity)
                             }.buttonStyle(.glassProminent)
                             vote(look, 1, "hand.thumbsup")
                             vote(look, -1, "hand.thumbsdown")
